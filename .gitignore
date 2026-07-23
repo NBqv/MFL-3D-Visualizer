@@ -1,0 +1,36 @@
+# Python
+__pycache__/
+*.py[cod]
+*.so
+*.egg-info/
+dist/
+build/
+.eggs/
+
+# Virtual environment
+venv/
+.venv/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+
+# Large raw data (187MB) - use download script
+data/far_side/*.txt
+data/raw/
+
+# Output files
+output/figures/
+output/models/
+
+# Blender auto-save
+*.blend1
+*.blend2
+
+# OS files
+Thumbs.db
+.DS_Store
+
+# Environment
+.env

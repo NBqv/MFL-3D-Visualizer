@@ -1,0 +1,14 @@
+# Core
+numpy>=1.24
+scipy>=1.10
+
+# Visualization
+matplotlib>=3.7
+
+# Data handling
+pandas>=2.0
+
+# 3D mesh export
+numpy-stl>=3.0
+
+# Optional: Blender Python API (already installed with Blender)
