@@ -39,7 +39,7 @@
 | 分支 | 状态 | 说明 |
 |------|------|------|
 | `base-project` | ✅ 完成 | 项目骨架 |
-| `data-ingestion` | ⏳ | 读取和解析原始数据 |
+| `data-ingestion` | ✅ 完成 | 读取和解析原始数据 → 标准 (x, y, Bz) 格式 |
 | `2d-reconstruction` | ⏳ | 重建2D磁场热力图 |
 | `3d-surface` | ⏳ | 生成3D曲面模型 |
 | `blender-compare` | 📅 | 与钢板模型对照 |
