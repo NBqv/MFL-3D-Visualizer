@@ -44,6 +44,7 @@
 | `3d-surface` | ⏳ | 生成3D曲面模型 |
 | `blender-compare` | 📅 | 与钢板模型对照 |
 | `defect-features` | 📅 | 提取缺陷特征 |
+| `ui-interface` | 📅 | 图形界面（Tkinter） |
 | `user-data-adapter` | 📅 | 适配自采集数据 |
 
 ## 快速开始
