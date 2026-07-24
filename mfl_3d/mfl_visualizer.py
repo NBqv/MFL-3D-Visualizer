@@ -132,7 +132,7 @@ def run_blender_pipeline(result, proc, args):
         print(f"渲染: {args.quality} ({q['resolution'][0]}×{q['resolution'][1]}, {q['samples']} samples)")
         print("=" * 60)
 
-        for name, loc in VIEWS_USAREK:
+        for name, loc, _desc in VIEWS_USAREK:
             print(f"  [{name}] {loc}")
             cam_name = f"Cam_{name}"
             setup_camera(loc, name=cam_name)

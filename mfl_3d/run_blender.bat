@@ -16,6 +16,7 @@ if exist "C:\Program Files\Blender Foundation\Blender 4.1\blender.exe" set BLEND
 if exist "C:\Program Files\Blender Foundation\Blender 4.0\blender.exe" set BLENDER=C:\Program Files\Blender Foundation\Blender 4.0\blender.exe
 if exist "C:\Program Files\Blender Foundation\Blender 3.6\blender.exe" set BLENDER=C:\Program Files\Blender Foundation\Blender 3.6\blender.exe
 if exist "D:\Blender\blender.exe" set BLENDER=D:\Blender\blender.exe
+if exist "D:\SteamLibrary\steamapps\common\Blender\blender.exe" set BLENDER=D:\SteamLibrary\steamapps\common\Blender\blender.exe
 if exist "blender" set BLENDER=blender
 
 if "%BLENDER%"=="" (
