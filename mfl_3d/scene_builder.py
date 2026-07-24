@@ -185,9 +185,11 @@ def build_defect_markers(defects, plate_thickness=None):
     markers = []
 
     for d in defects:
+        # 标记球要大——在 1150mm 板上 15mm 半径才能看到
+        r = max(15.0, d.width_y * 0.8)
         bpy.ops.mesh.primitive_uv_sphere_add(
-            radius=max(3.0, d.width_y / 3.0),
-            location=(d.x_center, d.y_center, -T / 2.0 - 1),
+            radius=r,
+            location=(d.x_center, d.y_center, -T / 2.0 - 2),
         )
         sphere = bpy.context.active_object
         sphere.name = f"Marker_{d.id}"
@@ -220,7 +222,7 @@ def build_mfl_surface(x, y, bz_grid, z_offset=1.0, z_scale=None):
     if not IN_BLENDER:
         return None
 
-    scale = z_scale or BZ_Z_SCALE
+    scale = z_scale if z_scale is not None else BZ_Z_SCALE
     nx, ny = len(x), len(y)
     T = PLATE_THICKNESS
 
@@ -228,7 +230,7 @@ def build_mfl_surface(x, y, bz_grid, z_offset=1.0, z_scale=None):
     verts = []
     faces = []
 
-    # Z 基准 = 钢板顶面 + lift_off
+    # Z 基准 = 钢板顶面上方一点点（MFL 曲面浮在钢板上面）
     z_base = T / 2.0 + z_offset
 
     for j in range(ny):
@@ -268,15 +270,15 @@ def build_mfl_surface(x, y, bz_grid, z_offset=1.0, z_scale=None):
     return obj
 
 
-def build_mfl_surface_from_loader(loader_or_proc, z_offset=1.0, z_scale=None, downsample=5):
+def build_mfl_surface_from_loader(loader_or_proc, z_offset=1.0, z_scale=None, downsample=2):
     """
-    从 data_loader 或 processor 构建 MFL 曲面（自动下采样以提高性能）。
+    从 data_loader 或 processor 构建 MFL 曲面。
 
     参数:
         loader_or_proc: MFLDataLoader 或 MFLProcessor 实例
         z_offset: lift-off (mm)
-        z_scale: Bz 放大系数
-        downsample: 每 N 个点取一个（150k → 30k 个顶点）
+        z_scale: Bz 放大系数 (默认 BZ_Z_SCALE = 2000)
+        downsample: 每 N 个点取一个（150k → 75k 顶点）
 
     返回: Blender Object
     """
@@ -295,11 +297,11 @@ def build_mfl_surface_from_loader(loader_or_proc, z_offset=1.0, z_scale=None, do
     else:
         raise TypeError("需要 MFLDataLoader 或 MFLProcessor 实例")
 
-    # 下采样 + 只取中心 6 通道（边缘通道信噪比低）
+    # 下采样 — 用全部10通道（边缘也有信息）
     ds = downsample
     x_ds = x[::ds]
-    bz_ds = bz[::ds, 2:8]  # 中心 6 通道
-    y_ds = y[2:8]
+    bz_ds = bz[::ds, :]  # 全部10通道
+    y_ds = y[:]
 
     return build_mfl_surface(x_ds, y_ds, bz_ds, z_offset, z_scale)
 
@@ -375,18 +377,26 @@ def setup_camera(location, name="Camera", target=(0, 0, 0)):
 
 
 def render_to_file(filepath, resolution=None, samples=None, engine=None):
-    """渲染当前场景到文件"""
+    """渲染当前场景到文件（自动适配 EEVEE / CYCLES）"""
     if not IN_BLENDER:
         return
 
     res = resolution or RENDER_RES
+    eng = engine or RENDER_ENGINE
+    sam = samples or RENDER_SAMPLES
+
     bpy.context.scene.render.resolution_x = res[0]
     bpy.context.scene.render.resolution_y = res[1]
     bpy.context.scene.render.filepath = str(filepath)
-    bpy.context.scene.render.engine = engine or RENDER_ENGINE
+    bpy.context.scene.render.engine = eng
 
-    if RENDER_ENGINE == 'CYCLES':
-        bpy.context.scene.cycles.samples = samples or RENDER_SAMPLES
+    if eng == 'CYCLES':
+        bpy.context.scene.cycles.samples = sam
+    elif eng == 'BLENDER_EEVEE':
+        bpy.context.scene.eevee.taa_render_samples = sam
+        # EEVEE 需要开启一些设置才能在无界面模式下正常渲染
+        bpy.context.scene.eevee.use_ssr = True
+        bpy.context.scene.eevee.use_gtao = True
 
     os.makedirs(os.path.dirname(str(filepath)), exist_ok=True)
     bpy.ops.render.render(write_still=True)
