@@ -16,13 +16,8 @@ venv/
 .idea/
 *.swp
 
-# Large raw data (187MB) - use download script
-data/far_side/*.txt
-data/raw/
-
 # Output files
-output/figures/
-output/models/
+mfl_3d/output/
 
 # Blender auto-save
 *.blend1
@@ -34,3 +29,6 @@ Thumbs.db
 
 # Environment
 .env
+
+# Large zip (30MB), can re-download
+MFL_far_side_defects.zip

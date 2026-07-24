@@ -1,0 +1,712 @@
+                                                                                    www.nature.com/scientificreports
+
+OPEN A genetic algorithm with tabu
+
+       search method for 3 dimensional
+
+       detect profile reconstruction using
+
+       MFL measurement
+
+                  Yusong Gao, Senxiang Lu & Yuchen Yan
+
+                    In nondestructive testing, magnetic flux leakage (MFL) inspection is extensively employed for the
+                    inversion of pipeline defects. Exact reconstruction of the defect plane with measurements is a pressing
+                    issue in the field of MFL detection. This article proposes a method that incorporates a layer-by-layer
+                    genetic algorithm with tabu search (GA-TS). During the iterative process, our objective is to utilize a
+                    tabu search based on evolutionary algorithms to avoid local optimal solutions, obtain global optimal
+                    solutions, and reconstruct defects with enhanced accuracy. In addition to enhancing the accuracy of
+                    pipeline defect categorization, our approach has two significant limitations: its limited global search
+                    capability and slow convergence rate. Finally, the method is evaluated via experiments in which MFL
+                    signals obtained from an experimental platform and simulation signals are used. Practical results and a
+                    thorough comparative study of alternative approaches confirm the model's superiority.
+
+                  Keywords 3-D defect profile reconstruction, Magnetic flux leakage (MFL), Genetic algorithm, Tabu search
+
+                    Ferromagnetic materials are widely used in many fields, such as petroleum and chemicals, and other industries,
+                    including oil and gas pipelines. Owing to the high-temperature and high-pressure conditions, cracks and other
+                    defects often appear on their surfaces. To address this problem, magnetic flux leakage (MFL) inspection plays
+                    an important role in nondestructive testing (NDT). MFL employs magnetic sensors to assess the distribution of
+                    magnetic fields that have leaked from magnetic components, primarily to detect flaws and fractures in materials
+                    with magnetic properties. Compared to radiographic inspection and magnetic particle inspection, MFL offers
+                    faster speed, lower costs, and higher precision, which make it an effective in NDT and evaluation12. In MFL
+                    technology, quantifying defect profiles is crucial. The severity of flaws can be assessed by measuring defect
+                    dimensions and shapes. Among these issues, the fundamental challenge is defect inversion. Specifically, the
+                    computation method is iterated and refined to improve the accuracy of quantifying fault patterns in MFL signals.
+
+                         MFL technology consists of two major components: the forward model and the iterative optimization
+                    algorithm. Compared with the forward model, the inversion optimization problem is more intricate. However,
+                    defects always distribute uneven leakage magnetic fields, and various types of defects often generate potential
+                    similarities in leakage magnetic field patterns. This situation means that the results of defect inversion often
+                    lack uniqueness and continuity, which significantly complicates the problem-solving process. To address this
+                    challenge, researchers have developed a variety of solution techniques, from basic calibration procedures to
+                    sophisticated iterative methods3.
+
+                         In the process of inversion using leakage signals, the methods utilized can be classified into direct inversion4-6
+                    and iterative inversion. In4 and5, Kandroodi and Zhang presented the obtained results in a two-dimensional
+                    form, which is less accurate and does not accurately depict the exact shape of the defects. Magnetic sensors
+                    were used to evaluate the distribution of magnetic fields that escaped from magnetic components in6. The main
+                    objective of these methods is to detect flaws and fractures in materials that exhibit magnetic characteristics.
+                    However, the depth of the defects could not be inverted in detail. In order to get the required outcomes, improved
+                    defect inversion is performed using iterative methods implemented by some analysts. Priewald used the finite
+                    element method to reconstruct the geometry of the defects in two dimensions7. And Ha has employed the Self-
+                    Learning Particle Swarm Optimization Algorithm (SLPSO) to rebuild the contours of defects and has presented
+                    the findings in a two-dimensional format8. Moreover, Huang proposed the Antlion algorithm as an iterative
+                    algorithm to form 3D contours9. Zhang successfully reconstructed a two-dimensional cylindrical section using
+
+College of Information Science and Engineering, Northeastern University, Shenyang 110819, China. email:
+lusenxiang@ise.neu.edu.cn
+
+Scientific Reports | (2024) 14:27845  | https://doi.org/10.1038/s41598-024-78458-4                                    1
+www.nature.com/scientificreports/
+
+the bat algorithm (BA)10. Jiang proposed an HMFF-based inversion method for irregular defects11. Kandroodi
+employed a novel iterative WT-STACK method for pipeline defect inversion12. Among them, Yu proposed a
+general inversion method, i.e., transferring the defective features using TAC first and then using the Random
+Forest algorithm for defect inversion13. Huang14 used the Prewitt operator to obtain a rough opening profile,
+and then used the vertical component of MFL to identify the right angle. The reconstruction of the opening
+shape was achieved according to the right-angle feature. However, localizing the right angle is complex, and the
+accuracy depends on the selected algorithm. Additionally, this approach is not applicable if only one component
+can be captured. Neural network methods can establish a relationship between the opening shape and the
+signals, but they are constrained by the available training data1516. Although the above-mentioned algorithms
+are conducive to enhancing the accuracy of inversion results, the precision of defects identified by these
+methods remains limited. Compared to the two-dimensional scenario, a three-dimensional profile offers a more
+realistic representation of irregular corrosion defects and holds greater practical value in industrial applications.
+Nevertheless, even in the three-dimensional state, the algorithms mentioned above fail to accurately characterize
+the irregular corrosion depth; it is difficult to achieve convergence while ensuring precision.
+
+    The primary reason for the issue mentioned above is the fact that multiple solutions can appear in the inversion
+of a single defect profile, particularly when determining the depth in three-dimensional defect profiles. In this
+situation, traditional algorithms often achieve only local optima or fail to converge. The MFL signals are affected
+by variations in depth along the axis and changes in the depth of defects that are perpendicular to the direction
+of magnetization in three-dimensional space. Consequently, distinguishing subtle variations in each degree of
+freedom by differentiating between leakage magnetic flux signals for defect inversion. is difficult. Moreover, the
+result easily converges to the local optimum point and has errors with the real result. In recent studies, a method
+for inverting 3D profiles is introduced, which combines the techniques of magnetic field disturbance (MFD)
+and MFL17. This method can reconstruct the 3D profile of defects. Furthermore, extracting the sufficient and
+precise characteristics of irregular defects is challenging, so it is difficult to invert MFL irregular defects precisely.
+Therefore, an end- to-end irregular defect inversion method based on heterogeneous multiclass feature fusion
+(HMFF) is proposed to quantify pipeline defects for the MFL detection system18. Also, the accuracy of defect
+size inversion can be influenced by velocity. To solve this issue, a high precision defect size inversion is proposed
+for the first time, which is called knowledge-guided contrastive fusion network (KCF-Net)19.
+
+    In this paper, we come up with a novel way of dealing with these problems. We propose a method that
+integrates a "layer-by-layer genetic algorithm with tabu search." This approach involves gradually applying genetic
+computations to the initialized population until the data in the matrix reaches the depth range and conforms to
+normal corrosion patterns. The idea of integrating optimization algorithms has achieved widespread success in
+other fields. J. proposed a deep neural network based structural health monitoring method for accurate crack
+detection and localization20. Xing presented a novel structural health monitoring method by combing phased-
+based motion estimation with the use of ResNets21. This method indicated the outstanding performance of the
+proposed method. Chen analyzed neural network optimized calculation design method based on optimized
+genetic calculation method22. The proposal of these methods can provide good ideas for this article. During the
+iteration process, the tabu search algorithm is employed to avoid local optima and lead to the global optimum.
+This method enhances the algorithm's global search capability to get the global optimal solution rapidly.
+Additionally, it effectively reconstructs three-dimensional defect profiles.
+
+    The contributions of this paper are as follows:
+
+1.The iterative optimization algorithm incorporates the "Tabu Search" algorithm, which enhances the system's
+    capacity for local search and prevents it from becoming stuck in local optima.
+
+2.Considering the level of dispersion among the population, the iterative process is divided into two stages:
+    genetic computation and layer-by-layer computation. In addition, we take into account the principles of
+    corrosion when carrying out the inversion process.
+
+3.The algorithm described in this paper is more suitable for complicated real-world situations and demon-
+    strates greater resistance to external disruptions.The remainder of this paper is organized as follows: Sec-
+    tion 2 covers the forward modeling of defects and detection. Section 3 presents our key findings and algorith-
+    mic advancements. Section 4 presents the simulation and experimental demonstrations. Finally, Section 5
+    concludes the paper.
+
+Forward modeling of defects and detection
+Defect MFL in-line inspection tool
+
+As shown in Fig. 1, the detector comprises three main components: MFL detection, diameter measurement,
+and data acquisition. Among these, the MFL detection section is the most critical. The MFL detector employs
+permanent magnets to produce a robust magnetic field within the pipeline, aligned parallel to the pipe axis,
+which exerts force on the inner surface of the pipe. When the pipe wall is free of defects, the magnetic flux
+lines remain contained within the wall, exhibiting a consistent and stable distribution. However, when flaws or
+imperfections are present either inside or outside the pipeline, the magnetic lines of force in the flawed location
+will pass through the wall of the pipe, causing a phenomenon known as MFL. Then, the MFL sensors positioned
+between the poles detect these altered magnetic field signals. After amplification and conversion, the detected
+data are obtained.
+
+    In this paper, MFL sensors are utilized to collect MFL signals that spread from magnetized metal diffusion
+at defect sites. After a magnetic flux leakage signal matrix is formed, a portable, non-contact 3D laser scanner is
+employed to measure the actual pipeline defects. Then the measured data are processed to obtain detailed defect
+depth information.
+
+Scientific Reports | (2024) 14:27845  | https://doi.org/10.1038/s41598-024-78458-4  2
+www.nature.com/scientificreports/
+                                      Fig. 1. MFL detection tool.
+                                      Fig. 2. Actual photos of defects.
+
+Fig. 3. Detection signal diagram.
+
+    In order to illustrate the forward modeling of defects, an actual defect is shown in Fig. 2, and the corresponding
+detection signal diagram is shown in Fig. 3.
+
+Forward modeling of defects
+Defect-forward modeling refers to the application of models and methods to predict the distribution of
+magnetic fields based on known magnetic conditions and defect information. It is an essential component of
+iterative inversion techniques and provides theoretical support for modeling methods for defect detection and
+
+Scientific Reports | (2024) 14:27845  | https://doi.org/10.1038/s41598-024-78458-4  3
+www.nature.com/scientificreports/
+
+assessment. Among them, there are many defects forward modeling methods, such as finite element methods,
+magnetic dipole analytical models, and wave equation methods. In this paper, the defect reconstruction method
+is proposed in23, and a three-dimensional magnetic dipole model is used. In this way, defect-forward modeling
+is performed by comparing the differences between simulated signals and actual signals.
+
+                                      Hx(x, y, z) =ms/4
+
+                                      × {arctan[                     y(x + l)                 ]
+
+                                                         (z - w) (x + l)2 + (z - w)2 + y2
+
+                                      - arctan[                      y(x + l)              ]
+
+                                                         (z + w) (x + l)2 + (z + w)2 + y2
+
+                                      + arctan[                      (y + h)(x + l)              ]
+
+                                                         (z + w) (x + l)2 + (z + w)2 + (y + h)2
+
+                                      - arctan[                      (y + h)(x - l)              ]
+
+                                                         (z + w) (x - l)2 + (z + w)2 + (y + h)2 (1)
+
+                                      + arctan[                      y(x - l)              ]
+
+                                                         (z + w) (x + l)2 + (z + w)2 + y2
+
+                                      - arctan[                      y(x - l)              ]
+
+                                                         (z - w) (x + l)2 + (z - w)2 + y2
+
+                                      + arctan[                      (y + h)(x - l)              ]
+
+                                                         (z - w) (x - l)2 + (z - w)2 + (y + h)2
+
+                                      - arctan[                      (y + h)(x + l)              ]}
+
+                                                         (z - w) (x + l)2 + (z - w)2 + (y + h)2
+
+Where Hx(x, y, z) represents the MFL magnetic field intensity in the x-axis direction, which is affected by the
+defect. 2l refers to the length of the defect, 2w is its width, and h represents the depth. Furthermore, ms stands
+for the equivalent magnetic charge density at the location of the defect.
+
+                                                             5,5
+
+                                                         E=          Hi, j(2)
+
+                                                             i=1j=1
+
+The defect in Fig. 2 is divided into a 5×5 grid of equal-sized cells, treating the entire defect as a composition
+of smaller, individual sub-defects. For each grid cell, which represents a small cube within the defect, a
+corresponding MFL signal matrix H(i, j) is generated. These H(i, j) matrices are then superimposed to form an
+overall estimated signal matrix. The overall matrix, denoted as E, represents the estimated signal for the complete
+defect.
+
+To evaluate the effectiveness of this method, the defect profile, which is shown in Fig. 4, is constructed. This
+approach guarantees that all defect areas are thoroughly detailed, allowing for an accurate estimation of the
+entire defect contour.
+
+    In our research, the impact of ambient noise in practical environments is considered. By performing
+comparison tests and data analysis, it is proved that the defect contour using our forward modeling method
+is very close to the cross-sectional profile of the actual defect. The forward modeling signal diagram presented
+in Fig. 5 provides solid evidence of the model's accuracy and effectiveness in accurately representing the true
+characteristics of defects.
+
+Fig. 4.5×5 Grid (a) three-dimensional (b) top-down view.
+
+Scientific Reports | (2024) 14:27845  | https://doi.org/10.1038/s41598-024-78458-4                   4
+www.nature.com/scientificreports/
+
+Fig. 5. MFL forward modeling signal diagram.
+
+Fig. 6. Flowchart of defect reconstruction.
+
+Inversion algorithm based on genetic-global search
+
+In the field of pipeline inspection and maintenance, defect reconstruction is a model-based iterative inversion
+algorithm. When defects exist, the pipeline's internal magnetic field distribution is disturbed, causing some of
+the magnetic flux lines to leak out. In this scenario, a detectable leakage magnetic field is formed. A three-
+dimensional picture of the problems inside the pipeline is obtained by using high-precision sensors to pick
+up these leakage magnetic field signals and carefully study their properties. Furthermore, by continuously
+iterating and comparing the subtle differences between the simulated and actual detected signals, this paper
+can gradually approximate and restore the true defect contour. The detailed process of defect reconstruction is
+illustrated in Fig. 6. First, the initial depth must be defined, followed by modeling the defect and simulating the
+MFL signal. The residuals of the two signals are calculated by measuring the MFL signal of the actual defect.
+Next, it is verified whether the reconstructed defect meets the accuracy requirements. If it does not meet these
+requirements, the depth must be updated, and steps 2, 3, and 4 should be repeated. If the accuracy requirements
+are met, the reconstruction of the defect contour is completed. This process provides powerful technical support
+for pipeline safety assessment and maintenance.
+
+    This paper employs an inversion algorithm based on a genetic-global search for defect inversion, with the
+specific flowchart illustrated in Fig. 7.
+
+    In this Section, Genetic algorithm and Tabu search are proposed as components of the final algorithm to
+address the issue of suboptimal local results. Furthermore, the algorithm presented in this paper is explained in
+greater detail, offering a comprehensive overview of its processes. Additionally, pseudocode is provided at the
+end of this Section to further clarify the flow of the method.
+
+Genetic algorithm
+
+Genetic Algorithm (GA) is a highly parallel, stochastic, and adaptive search algorithm inspired by the principles
+of natural selection and genetic mechanisms in biology24. It emulates the evolutionary process of "survival of the
+fittest" in nature, serving as a multi-parameter, multi-population evolutionary method. Throughout the search
+process, the GA automatically acquires and accumulates knowledge about the search space, adaptively guiding
+the search to identify the optimal solution. In GA, solutions to problems are represented as populations of
+"chromosomes" or "individuals," which evolve through simulated evolutionary processes (selection, crossover,
+and mutation) to find the optimal or near-optimal solution.
+
+Scientific Reports | (2024) 14:27845  | https://doi.org/10.1038/s41598-024-78458-4  5
+www.nature.com/scientificreports/
+
+Fig. 7. Algorithm flowchart.
+
+    During the crossover selection process in the GA, the Roulette Wheel Selection method, also known as
+Fitness Proportionate Selection, is used as the selection strategy.
+
+                                      P (xi) =  f (xi)                              (3)
+
+                                                N    f  (xi)
+                                                j=1
+
+In this context, N represents the number of individuals, f (xi) denotes the fitness of the ith individual, and P (xi)
+represents the probability of the ith individual being selected.
+
+The variation process can be expressed as:
+                                    new = old + r × (max - min) × ran(1, -1)(4)
+
+In this context, "new" represents the mutated gene, whereas "old" signifies the original gene. "r" denotes the
+mutation rate, determining the likelihood of each gene undergoing mutation. "max" and "min" represent the
+maximum and minimum value ranges of the gene, respectively. " ran(1, -1)" generates a random number
+within the range of -1 to 1, introducing uncertainty in the direction and magnitude of the mutation.
+
+The Imperialist Competitive Algorithm (ICA) is used for the selection strategy, utilizing the best individual
+from the current population as the paternal partner in the subsequent crossover operation. The population's
+evolutionary process is accelerated by leveraging the genetic information of the optimal individual, and the
+evolutionary process of the population is accelerated.
+
+Tabu search (TS)
+During our experiments, it is observed that genetic algorithms tend to be trapped in local optima and are more
+time-consuming. To address this problem, we incorporate TS as a complementary strategy. TS is a modern
+heuristic algorithm proposed by Professor Fred Glover at the University of Colorado. It is widely used to solve
+complex optimization problems, particularly those with numerous local optima. In this process, TS maintains
+a tabu list to prevent the algorithm from being trapped in local optima to the global optimal solution. The key
+elements of Tabu Search are as follows:
+
+1.Neighborhood: The set of all solutions that can be reached from the current solution through a defined set of
+    rules.
+
+2.Tabu List: A data structure used to store solutions or parts of solutions that have already been looked at. This
+    keeps the algorithm from going back to them in later search rounds so that it does not cycle.
+
+3.Tabu Tenure: The duration during which a tabu object is prohibited from being selected in the tabu list. It
+    affects the search process and behavior of the algorithm.
+
+4.Candidate Solutions: A set of solutions selected from the neighborhood of the current solution during each
+    iteration which meet certain criteria.
+
+5.Aspiration Criterion: As long as the quality of a possible solution is high enough, it can be chosen as the new
+    current solution, even if it is on the tabu list. This keeps potential states from being lost.The procedure for
+    updating and altering the solution of a genetic algorithm using Tabu Search is as follows:
+
+Scientific Reports | (2024) 14:27845  | https://doi.org/10.1038/s41598-024-78458-4  6
+www.nature.com/scientificreports/
+
+Step 1: Initialize the solution obtained from the genetic algorithm as the initial solution, empty the tabu list,
+and set the termination conditions for the algorithm.
+Step 2: Construct the neighborhood of the current solution.
+Step 3: Select a set of candidate solutions from the neighborhood that are not currently prohibited by the tabu
+list.
+Step 4: Choose the solution with the best evaluation value from the set of candidate solutions to become the
+new current solution.
+Step 5: Update the tabu list by adding the new current solution or a part of it, and update the duration of the
+prohibition.
+
+Inversion algorithm based on the layer-by-layer genetic algorithm with tabu search (GA-TS)
+
+Through the study of forward modeling, we find that the inversion problem presents a significant challenge. This
+
+difficulty is attributed primarily due to the excessive number of terms generated during signal superposition.
+
+Therefore, identifying the specific depth point responsible for a change in the signal when it occurs. Consequently,
+
+we have attempted to address this issue by selecting specific flaw regions within the signal matrix.
+
+In a defect inversion issue, the defect depth significantly affects the assessment of the damaged pipeline. The
+
+accurate prediction of depth is highly important. Therefore, defects are divided into 5×5 grids, resulting in a
+
+5×5-depth matrix. For forward modeling, a three-dimensional magnetic dipole model is employed, yielding 16
+
+signal points. The following are the specific operations for combining Tabu Search and Genetic Algorithm and
+
+applying them to three-dimensional flaw inversion:
+
+First, the diameter(d) of the pipeline cross section is determined. Due to the various depths of defects in the
+
+pipeline, some defects nearly penetrate the entire thickness of the pipe at certain locations and others are very
+
+shallow. So, the initial values are set to the half of the pipeline's depth. Specifically, the data in each 5×5 matrix
+                                              d
+satisfy                               Dij  =  2  ,  i    [1, 4]j    [1, 4]
+
+To enable the depth values converge more closely to the exact depth obtained from the forward model, it is
+
+essential to establish a fitness function. This fitness function can score each chromosome generated during each
+
+iteration to evaluate its fitness. After that, the MFL signals at the defect location can be known with the forward
+
+model. For each set of data in the population, let the magnetic flux leakage signal generated be denoted as. The
+
+fitness function can then be expressed as follows:
+
+                                                                                             f = Mk - M (5)
+
+The smaller the value of f is, the better the fitness.
+
+Following the progression of the genetic algorithm, the initial population data undergo pairing and mutation.
+During the mutation process, the data that comes after crossing pairing are subject to random increments or
+decrements of 1. This results in changes to the genes within a particular chromosome, which ultimately leads to
+an improvement in the diversity of the population. Data that exhibit superior fitness as a result of this method
+are used to replace the previous generation. This process is continued in a step-by-step manner across multiple
+layers until the population data meet a specific requirement: Dmin = 0, Dmax = d.
+
+    Using genetic algorithms for gradual iterations, preliminary inversion results can be obtained. However,
+further research is necessary to avoid falling into the trap of local optima. While general search methods tend
+to take a long time to reach global optimal solutions, time-saving strategies may compromise the final results'
+global optimality. Therefore, Tabu Search is adopted to find the global optimal solution within a short time,
+avoiding the local optima.
+
+    Initially, the value is set to empty, and a tabu tenure (T) is defined as d. Dijis the current solution after
+iteration, its neighborhood solution set N Dij is generated for further search. Subsequently, a candidate solution
+set CanN (Dij) is selected from N (Dij) on the basis of MFL signal function values from the original forward
+model and the Tabulist. According to the selected candidate solution set and the characteristics of the solutions,
+the Tabulist is updated. After that, the optimal solution is chosen as the current solution from the candidate
+solution set CanN (Dij). This process is repeated until the total difference in the MFL signals between the current
+solution and the target solution falls below 3. At this point, the search is terminated, yielding the global optimal
+solution.It is noteworthy that in the GA-TS process, reinforcement learning algorithms are employed to select
+relevant parameters, such as mutation rate, crossover rate, and tabu length. This approach ensures that these
+parameter values do not influence the final optimal solution of the algorithm.
+
+    Based on the above analysis, the overall algorithm flow can be summarized as follows:
+
+Step                                  1:  Initialize     the  population.   Dij  =  d  ,  i    [1,  4]j    [1,  4].
+                                                                                    2
+Step 2: Set up a fitness function to evaluate the quality of the data.
+
+Step 3: Perform crossover pairing and mutation on the parent generation data to increase diversity.
+
+Step 4: Replace the parent generation with the generated offspring. Check if the termination criteria are met.
+
+If not, return to Step 3; otherwise, proceed to the next steps.
+
+Step 5: Apply Tabu Search to the obtained results to determine the final global optimal solution.
+
+Scientific Reports | (2024) 14:27845                     | https://doi.org/10.1038/s41598-024-78458-4                7
+www.nature.com/scientificreports/
+
+Algorithm 1.Pseudocode
+
+Experiment and analysis
+
+In this section, the performance of the algorithm is validated through experiments. First, we introduce the
+CPU system and the corresponding physical environment. Additionally, this paper analyzes the convergence
+ability and accuracy of various algorithms, demonstrating the reliability and superior performance of the
+proposed algorithm through comparative experiments. Furthermore, precision and robustness experiments are
+conducted. This section is organized as follows: First, the paper presents the physical environment. Then, A
+comparison experiment is conducted to illustrate the efficiently balanced global search capabilities and the
+precision experiment proves this superiority of this algorithm. At last, a robustness experiment is used to validate
+the antijamming ability of the proposed method.
+
+Physical environment
+To obtain an experimental sample set that more accurately reflects real-world conditions, we conduct tests on a
+50-meter-long experimental platform with a pipe depth of 10 mm. Throughout the entire platform, there are 200
+artificial defects, of which 50 defects have had their contours precisely outlined.
+
+    All simulations and experiments were conducted using MATLAB R2021b (9.90) on a personal laptop
+equipped with an i7-1165G7 CPU and 16 GB of RAM. This environment is better able to compare algorithms
+without bias.
+
+Comparison experiment
+In order to further demonstrate the significance of the proposed method, comparative experiments with other
+start-of-art methods are performed. Comparative study includes methods such as GA, Gradient Descent (GD)25,
+Particle Swarm Optimization (PSO)26, and GA-PSO.
+
+    Using the actual defect shown in Fig. 2 as experimental data, we iterate the four algorithms mentioned above
+50 times to observe their convergence characteristics. Figure 8 is the comparison of convergence ability. Among
+them, the abscissa is the number of iterations of the algorithm, and the ordinate is the degree of difference. GD
+converges relatively quickly, but the final convergence effect is still unsatisfactory. Consequently, GD fails to
+produce accurate inversion results. Additionally, the results obtained through GA deviated significantly from
+the target results. Furthermore, its generated signal values differing greatly from those of the target signals. GA
+rapidly converges to the same solution after multiple iterations. This indicates that the solution obtained by GA
+is a local optimum. Furthermore, simply using GA cannot guarantee the accuracy of the final inversion results.
+In the context of a 5×5-depth matrix, PSO and GA-PSO exhibit poor convergence performance, nearly tending
+toward stability. In contrast, the GA-TS algorithm achieves rapid convergence after 50 iterations. It converges to
+a low level with only minor fluctuations between adjacent iterations and no apparent plateau. This suggests that
+the GA-TS algorithm possesses both global search capability and effective local search performance, enabling it
+to converge quickly without easily reaching a local optimum.
+
+Precision experiments
+To verify the accuracy of the proposed algorithms, 50 defects mentioned in the first part in Section 4 are used as
+experimental data, and 50 experiments are conducted to compare the accuracy of the algorithms. Six different
+metrics are employed in this study, such as Mean Absolute Error (MAE), Profile Standard Deviation (PSD),
+
+Scientific Reports | (2024) 14:27845  | https://doi.org/10.1038/s41598-024-78458-4  8
+www.nature.com/scientificreports/
+
+Fig. 8. Comparison of Convergence Ability.
+
+Method PSD ± STD(t) * GoF ± STD(t) PDE ± STD(t) MAE ± STD(t) SSD ± STD(t)
+
+GA-TS 0.639 ± 0.275 0.963 ± 0.077 1.454 ± 0.522 0.369 ± 0.152 0.001 ± 3.705e-4
+
+GA                                    2.998 ± 0.460 0.159 ± 0.389 3.898 ± 0.650 2.326 ± 0.398 0.018 ± 0.006
+
+GD                                    3.548 ± 0.462 0.365 ± 0.330 4.004 ± 0.673 2.788 ± 0.435 0.013 ± 0.005
+
+PSO                                   3.517 ± 0.718 0.388 ± 0.466 3.047 ± 1.311 2.820 ± 0.583 0.011 ± 0.003
+
+GA-PSO 2.293 ± 0.596 0.552 ± 0.242 1.722 ± 0.338 1.563 ± 0.422 0.008 ± 0.005
+
+Table 1. Estimation Accuracy.
+
+Standard Deviation (STD), Goodness of Fit (GoF), Peak Depth Error (PDE), and Signal Standard Deviation
+(SSD). Among these metrics, MAE and PSD are used to evaluate the prediction accuracy of the model; STD
+measures the degree of deviation in the data; and GoF, PDE, and SSD are employed to assess the matching degree
+of the predicted values comprehensively, thereby quantifying the differences between the data.
+
+                                                  1n
+                                      M AE = n |yi - y^i|
+
+                                                           i=1
+
+                                                 1  n
+                                                 n
+                                      PSD =              (yi - y^i)2
+
+                                                    i=1
+
+                                                 1  n
+                                                 n
+                                      STD =              (xi - x¯)2                           (6)
+
+                                                    i=1
+
+                                      Gof = 1 -          n    (yi                   -  y^i)2
+                                                         i=1
+
+                                                              2                     yi2
+                                                              i=1
+
+                                      P DE = |M (yi) - M (y^i)|
+
+                                      SSD =   1     SN
+                                             SN
+                                                        (Si - S^i)2
+
+                                                    i=1
+
+Where yirepresents the true value of the depth matrix, y^i is the predicted value of the depth matrix, n is the
+number of points in the depth matrix, xi denotes the estimation error for each sample, x¯ is the average of the
+estimation errors, Si and S^i respectively represent the true value and estimated value of each signal, and SN
+represents the number of signal points in the depth matrix.
+
+GA-TS is compared with the aforementioned GA, PSO, GA-PSO, and GD. This article evaluates the performance
+of the GA-TS algorithm relative to others in terms of individual metrics, as shown in Table 1. Compared to
+existing methods, the inversion results of this approach yield the smallest PSD, PDE, and MAE values, indicating
+minimal average depth errors. Moreover, the GoF of this algorithm is the highest, reaching 0.963. The results
+
+Scientific Reports | (2024) 14:27845  | https://doi.org/10.1038/s41598-024-78458-4                           9
+www.nature.com/scientificreports/
+
+Fig. 9. Comparison of Different Methods (5% Noise).
+
+obtained by GA-PSO also fail to align closely with the actual defect depths. This experiment solidly demonstrates
+the superiority of this algorithm in accurately fitting the inversion process.
+
+    We measure the time from data initialization to the estimation of six different metrics. The total time taken
+by the algorithm GA-TS is 410 seconds.
+
+Robustness experiment
+In real-world applications, pipelines are located in complex working environments, and the measured MFL
+signals are easily contaminated by significant background noise. In practical scenarios, the idealized outcomes
+of an algorithm cannot be obtained. Due to randomly varying signals surrounding, the target signal that needs
+to be measured is disturbed.
+
+    In order to demonstrate robustness against noise, this paper examines MAE and PSD of pipeline defects with
+5% noise to simulate a realistic environment. Through 50 experiments with the data presented in Comparison
+Experiment in Section 4, the paper detects whether the proposed algorithm exhibits strong anti-interference
+capabilities under real-world conditions.
+
+    Through the above-mentioned experiments, the evaluation results, including MAE and PSD of 50 defects, are
+plotted as histograms in Fig. 9. Even under strong noise disturbance, the robustness of the proposed method is
+much better than that of other start- of-art methods. This experiment fully demonstrates that the results of defect
+inversion using GA-TS still exhibit high accuracy and stronger antijamming ability in a noisy environment.
+
+Conclusion
+
+This research specifically addresses the issue of defect inversion in complicated MFL signals and introduces a
+novel iterative optimization approach called GA-TS. This technique utilizes MFL signals to reconstruct three-
+dimensional defect profiles. By combining the strengths of GA for global search and TS for local refinement,
+GA-TS enhances accuracy, convergence capabilities, and overall performance. Considering the level of
+dispersion among the population, the GA process is divided into two stages: genetic computation and layer-
+by-layer computation. Compared to other optimization algorithms, the GA-TS hybrid algorithm offers greater
+advantages. It has the ability to quickly bypass local optima and reach the global optimum. In order to verify its
+effectiveness, the algorithm was subjected to thorough testing using both simulated experiments and outdoor
+trials. In addition, this paper meticulously replicate pipeline corrosion patterns in order to accurately reverse
+the problem conditions. The program was implemented on a practical platform and evaluated in comparison
+to three conventional algorithms. The evaluation involved using 50 simulated flaws. The experimental findings
+illustrate the algorithm's improved iteration efficiency and ability to produce an accurate global optimum.
+Additional comparative testing and precision evaluations show that, compared to standard algorithms, our
+approach achieves greater convergence in the inversion process. Notably, its GoF surpasses 0.9 and achieves
+an outstanding 0.963. Higher MAE and PSD values also fully demonstrate the high precision of the algorithm.
+Furthermore, rigorous experiments demonstrate that the technique is highly robust against interference,
+effectively reducing mistakes in defect inversion even in noisy situations and demonstrating greater resistance
+to external disruptions.
+
+    Based on the simulations and experiments conducted, the algorithm's advantage is clearly only observed
+when flaws are categorized into a 5×5 grid or larger division. It does not guarantee performance when dealing
+with a more detailed defect grid. While executing the algorithm, the initialization issue with the data stated
+in the text causes the algorithm to fail in obtaining the ideal value during the first step of the defect inversion
+process. This could result in a lower initial value than those of the other methods. These problems emphasize a
+potential avenue for further investigation. Furthermore, continuous attempts are being made to rectify machine
+detection faults that are inherent in the detectors themselves.
+
+Scientific Reports | (2024) 14:27845  | https://doi.org/10.1038/s41598-024-78458-4  10
+www.nature.com/scientificreports/
+
+Data availability
+
+The data that support the findings of this study are available on request from the corresponding author [Senxiang
+Lu] upon reasonable request.
+
+Received: 15 September 2024; Accepted: 30 October 2024
+
+References
+
+ 1. Han, W., Xu, J. & Tian, G. MFL inspection defect reconstruction based on self-learning PSO. in Far East Forum on Nondestructive
+     Evaluation/Testing: New Technology and Application, Jinan, China 50­54. https://doi.org/10.1109/FENDT.2013.6635527 (2013).
+
+ 2. John, A., Bai, L., Cheng, Y. & Yu, H. A heuristic algorithm for reconstruction and extraction of defect shape features in magnetic
+     flux leakage testing. IEEE Trans. Instrum. 69(11), 9062­9071 (2020).
+
+ 3. Udpa, L. Application of signal processing and pattern recognition techniques to in inverse problems in NDE. Int. J. Appl. Mech. 8,
+     99­117 (1997).
+
+ 4. Kandroodi, M. R. et al. in 9th Asian Control Conference (ASCC), Istanbul, Turkey 1­6. https://doi.org/10.1109/ASCC.2013.6606345
+     (2013).
+
+ 5. Zhang, H., Jiang, L., Liu, J. & Qu, F. Data recovery of magnetic flux leakage data gaps using multifeature conditional risk. IEEE
+     Trans. Autom. Sci. Eng. 18(3), 1064­1073. https://doi.org/10.1109/TASE.2020.2994659 (2021).
+
+ 6. Peng, L., Huang, S., Wang, S. & Zhao, W. An element-combination method for arbitrary defect reconstruction from MFL signals''.
+     IEEE Int. Instrum. Meas. Technol. Conf. (I2MTC), Dubrovnik, Croatia 2020, 1­6. https://doi.org/10.1109/I2MTC43012.2020.9128671
+     (2020).
+
+ 7. Priewald, R. H., Magele, C., Ledger, P. D., Pearson, N. R. & Mason, J. S. D. Fast magnetic flux leakage signal inversion for the
+     reconstruction of arbitrary defect profiles in steel using finite elements. IEEE Trans. Magn. 49(1), 506­516. ht t ps:/ /d oi. o r g /1 0 . 1 10 
+     9/ T M A G . 2 0 12 . 2 2 081 19  (2013).
+
+ 8. Han, W., Xu, J. & Tian, G. MFL inspection defect reconstruction based on self-learning PSO. in Far East Forum on Nondestructive
+     Evaluation/Testing: New Technology and Application, Jinan, China 50­54. https://doi.org/10.1109/FENDT.2013.6635527 (2013).
+
+ 9. Huang, F.-x, Han, W.-h & Qin, Y. Magnetic flux leakage inversion based on antlion algorithm. in IEEE Far East NDT New
+     Technology Application Forum (FENDT), Kunming, China 170­176. https://doi.org/10.1109/FENDT54151.2021.9749664 (2021).
+
+10. Zhang, X., Yang, C. & Tong, M. Electromagnetic detection of dielectric cylinders by the bat algorithm. in Proceedings of the Design
+     Advanced Packag. (EDAPS) (2021)
+
+11. Jiang, L., Zhang, H., Liu, J., Shen, X. & Wang, L. Pipeline irregular defect inversion for magnetic flux leakage detection system based
+     on heterogeneous multiclass feature fusion. IEEE Trans. Instrum. Meas. 72(1­9), Art no. 2509409, http s ://do i .o rg/ 1 0 . 1 1 09 /TIM. 20
+     23 .3 2 651 10 (2023).
+
+12. Kandroodi, M. R. et al. in 9th Asian Control Conference (ASCC), Istanbul, Turkey 1­6. https://doi.org/10.1109/ASCC.2013.6606345
+     (2013).
+
+13. Yu, G., Liu, J., Zhang, H. & Liu, C. An iterative stacking method for pipeline defect inversion with complex MFL signals. IEEE
+     Trans. Instrum. Meas. 69(6), 3780­3788. https://doi.org/10.1109/TIM.2019.2933171 (2020).
+
+14. Huang, S., Peng, L., Wang, Q., Wang, S. & Zhao, W. An opening profile recognition method for magnetic flux leakage signals of
+     defect. IEEE Trans. Instrum. Meas. 68(6), 2229­2236 (2019).
+
+15. Chen, J., Huang, S., Zhao, W. & Wang, S. Reconstruction of 3-D defect profiles from MFL signals using radial wavelet basis
+     function neural network. Int. J. Appl. Electromagn. Mech. 45, 1­4 (2014).
+
+16. Wu, Z., Deng, Y., Liu, J. & Wang, L. A reinforcement learning-based reconstruction method for complex defect profiles in MFL
+     inspection. IEEE Trans. Instrum. Meas. 70 (2021).
+
+17. Li, S. et al. in IEEE International Instrumentation and Measurement Technology Conference (I2MTC), Glasgow, United Kingdom 1­6.
+     https://doi.org/10.1109/I2MTC60896.2024.10561243 (2024).
+
+18. Jiang, L., Zhang, H., Liu, J., Shen, X. & Wang, L. Pipeline irregular defect inversion for magnetic flux leakage detection system based
+     on heterogeneous multiclass feature fusion. IEEE Trans. Instrum. Meas. 72(1­9), 2509409. ht t ps ://d oi. o r g /10. 1 1 0 9 /T IM.2 0 2 3. 3 265 
+     110  (2023).
+
+19. Xu, H., Liu, J., Jiang, L., Zhang, H. & Wang, L. A high-precision size inversion method for pipeline defects with the influence of
+     velocity effects. IEEE Trans. Industr. Inf. 20(10), 11908­11918. https://doi.org/10.1109/TII.2024.3413330 (2024).
+
+20. Yoon, J. et al. Deep neural network-based structural health monitoring technique for real-time crack detection and localization
+     using strain gauge sensors. Sci. Rep. 12, 20204. https://doi.org/10.1038/s41598-022-24269-4 (2022).
+
+21. Xing, F., Yan, Z. & Ding, X. Vibration-based structural health monitoring via phase-based motion estimation using deep residual
+     networks. IEEE Trans. Industr. Inf. 20(3), 4473­4480. https://doi.org/10.1109/TII.2023.3320361 (2024).
+
+22. Chen, Y. et al. in IEEE 4th Advanced Information Technology, Electronic and Automation Control Conference (IAEAC), Chengdu,
+     China 2152­2156. https://doi.org/10.1109/IAEAC47372.2019.8997640 (2019).
+
+23. Hou, D., Lu, S., Yi, G., Qiu, J. & Liu, J. A target-focusing optimization method for 3-D profile reconstruction of defects using MFL
+     measurements. IEEE Trans. Instrum. Meas. 72(1­11), 2521911. https://doi.org/10.1109/TIM.2023.3298400 (2023).
+
+24. Holland, J. H. Adaptation in Naturation in Naturaland Artificial Systems vol. 1, 21­24 (The University pf Michigan Press 1975).
+25. Tyurin, A. Comparative analysis of the rate of convergence of the methods of gradient descent and natural gradient descent in
+
+     regression analysis problems. In 2023 5th International Conference on Control Systems, Mathematical Modeling, Automation and
+     Energy Efficiency (SUMMA), Lipetsk, Russian Federation 252­254 (2023). https://doi.org/10.1109/SUMMA60232.2023.10349623.
+26. Wu, J.-Y. An improved quantum-behaved particle swarm optimization method for solving constrained global optimization
+     problems. in 15th International Symposium on Communications and Information Technologies (ISCIT), Nara, Japan 2015, 157­160.
+     https://doi.org/10.1109/ISCIT.2015.7458331 (2015).
+
+Author contributions
+
+Yusong Gao conducted the algorithm and led the drafting of the article, Senxiang lu led the research work and
+designed the experiments, Yuchen Yan designed the experiments and interpretations.
+
+Declarations
+
+Competing interests
+
+The authors declare no competing interests.
+
+Additional information
+
+Correspondence and requests for materials should be addressed to S.L.
+
+Scientific Reports | (2024) 14:27845  | https://doi.org/10.1038/s41598-024-78458-4  11
+www.nature.com/scientificreports/
+
+                                      Reprints and permissions information is available at www.nature.com/reprints.
+
+                                      Publisher's note Springer Nature remains neutral with regard to jurisdictional claims in published maps and
+                                      institutional affiliations.
+
+                                      Open Access This article is licensed under a Creative Commons Attribution-NonCommercial-NoDerivatives
+                                      4.0 International License, which permits any non-commercial use, sharing, distribution and reproduction in
+                                      any medium or format, as long as you give appropriate credit to the original author(s) and the source, provide
+                                      a link to the Creative Commons licence, and indicate if you modified the licensed material. You do not have
+                                      permission under this licence to share adapted material derived from this article or parts of it. The images or
+                                      other third party material in this article are included in the article's Creative Commons licence, unless indicated
+                                      otherwise in a credit line to the material. If material is not included in the article's Creative Commons licence
+                                      and your intended use is not permitted by statutory regulation or exceeds the permitted use, you will need to
+                                      obtain permission directly from the copyright holder. To view a copy of this licence, visit h tt p: / / cr e ati veco mmo
+                                      ns.or g/ li cens es/ b y- n c- n d/4. 0 / .
+
+                                      © The Author(s) 2024
+
+Scientific Reports | (2024) 14:27845  | https://doi.org/10.1038/s41598-024-78458-4  12
+
