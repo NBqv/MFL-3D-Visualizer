@@ -393,10 +393,10 @@ def render_to_file(filepath, resolution=None, samples=None, engine=None):
     if eng == 'CYCLES':
         bpy.context.scene.cycles.samples = sam
     elif eng == 'BLENDER_EEVEE':
-        bpy.context.scene.eevee.taa_render_samples = sam
-        # EEVEE 需要开启一些设置才能在无界面模式下正常渲染
-        bpy.context.scene.eevee.use_ssr = True
-        bpy.context.scene.eevee.use_gtao = True
+        try:
+            bpy.context.scene.eevee.taa_render_samples = sam
+        except AttributeError:
+            pass  # EEVEE Legacy 不需要此设置
 
     os.makedirs(os.path.dirname(str(filepath)), exist_ok=True)
     bpy.ops.render.render(write_still=True)
