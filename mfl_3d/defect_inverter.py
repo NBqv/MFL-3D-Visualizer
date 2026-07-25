@@ -879,8 +879,10 @@ if __name__ == "__main__":
 
         ax4.set_xlabel('Bpp (V) — 信号强度')
         ax4.set_ylabel('Ground Truth 深度 (mm)')
-        ax4.set_title(f'深度 vs Bpp 相关性 — {speed_label} '
-                       f'(r={comparison["depth_correlation"]:.3f})')
+        corr_str = (f'{comparison["depth_correlation"]:.3f}'
+                     if comparison["depth_correlation"] is not None
+                     else 'N/A (需≥2匹配)')
+        ax4.set_title(f'深度 vs Bpp 相关性 — {speed_label} (r={corr_str})')
         ax4.legend(fontsize=9)
         ax4.grid(True, alpha=0.3)
         plt.tight_layout()
