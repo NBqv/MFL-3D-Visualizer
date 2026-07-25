@@ -114,6 +114,19 @@ FUTURE = {
 }
 
 # ============================================================
+# 验证参数
+# ============================================================
+VERIFY_DIR = OUTPUT_DIR / "verify"           # 验证输出目录
+
+# 编码器位置估算
+ENCODER_JUMP_THRESHOLD = -1.0                # 编码器重置跳变阈值
+USE_ENCODER_POSITION = True                  # 是否使用编码器推算位置
+
+# Ground truth 容忍度
+GT_POSITION_TOLERANCE_MM = 50.0              # 检测位置 vs 真实位置容忍度
+
+# ============================================================
 # 初始化
 # ============================================================
 os.makedirs(OUTPUT_DIR, exist_ok=True)
+os.makedirs(VERIFY_DIR, exist_ok=True)
