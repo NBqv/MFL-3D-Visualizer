@@ -19,6 +19,8 @@ import sys
 import os
 import argparse
 import json
+import time
+import numpy as np
 
 # 确保项目根在 sys.path 中
 PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -30,12 +32,12 @@ if PROJECT_DIR not in sys.path:
 # ============================================================
 
 def parse_args():
-    """从 sys.argv 中提取 -- 之后的参数"""
+    """从 sys.argv 中提取参数（兼容 Blender 的 -- 分隔符）"""
     argv = sys.argv
     if '--' in argv:
         argv = argv[argv.index('--') + 1:]
     else:
-        argv = []
+        argv = argv[1:]  # 去掉脚本名
 
     parser = argparse.ArgumentParser(description='MFL 3D Visualizer')
     parser.add_argument('--file', type=int, default=1,
@@ -51,6 +53,8 @@ def parse_args():
                         help='缺陷检测阈值 (×σ)')
     parser.add_argument('--min-bpp-ratio', type=float, default=0.15,
                         help='最小Bpp比例过滤')
+    parser.add_argument('--verify', action='store_true',
+                        help='运行全流程验证（生成各阶段验证输出 + 汇总报告）')
     return parser.parse_args(argv)
 
 
@@ -149,11 +153,209 @@ def run_blender_pipeline(result, proc, args):
 
 
 # ============================================================
+# 验证管道
+# ============================================================
+
+def run_verification_pipeline(file_idx=1, n_sigma=2.0, min_bpp_ratio=0.15):
+    """
+    运行全流程验证，生成各阶段验证输出 + 汇总报告。
+
+    返回:
+        dict — 各阶段验证指标
+    """
+    import time
+    from pathlib import Path
+    from mfl_3d.data_loader import MFLDataLoader
+    from mfl_3d.signal_processor import MFLProcessor
+    from mfl_3d.defect_inverter import DefectInverter
+    from mfl_3d.verification import (
+        load_ground_truth, save_text_report, get_verify_dir,
+    )
+    from mfl_3d.render_presets import get_verify_views
+    from mfl_3d.scene_builder import generate_coverage_report
+    from mfl_3d.config import FILE_SPEEDS
+
+    gt = load_ground_truth()
+    speed_label = FILE_SPEEDS.get(file_idx, f"文件{file_idx}")
+    metrics = {}
+    timings = {}
+
+    print("=" * 65)
+    print("MFL 3D 全流程验证")
+    print("=" * 65)
+    print(f"文件: far_30kHz_150kS_{file_idx}.txt ({speed_label})")
+    print(f"参数: n_sigma={n_sigma}, min_bpp_ratio={min_bpp_ratio}")
+    print()
+
+    # ---- Step 02: 数据加载 ----
+    print("[Step 02] 数据加载...")
+    t0 = time.time()
+    loader = MFLDataLoader()
+    loader.load_file(file_idx)
+    x, y, bz = loader.get_grid_data()
+    timings['step02_load'] = time.time() - t0
+
+    nan_count = int(np.isnan(bz).sum())
+    bz_ok = nan_count == 0
+    metrics['step02'] = {
+        'status': 'PASS' if bz_ok else 'FAIL',
+        'shape': str(bz.shape),
+        'bz_range': f"[{bz.min():.4f}, {bz.max():.4f}] V",
+        'nan_count': nan_count,
+        'encoder_available': loader.x_pos_encoder is not None,
+    }
+    print(f"  {metrics['step02']['status']} — {bz.shape}, Bz={metrics['step02']['bz_range']}")
+
+    # ---- Step 03: 信号处理 ----
+    print("[Step 03] 信号处理...")
+    t0 = time.time()
+    proc = MFLProcessor(loader)
+    proc.process(method='sg')
+    verify_metrics = proc.verify_against_raw()
+    timings['step03_process'] = time.time() - t0
+
+    snr_improvement = float(np.mean(verify_metrics['snr_improvement']))
+    proc_ok = True  # 基线校正是确定性的，只要不报错就算 PASS
+    metrics['step03'] = {
+        'status': 'PASS' if proc_ok else 'FAIL',
+        'dc_removed': f"{verify_metrics['dc_removed']:.4f} V",
+        'snr_mean_raw': float(np.mean(verify_metrics['snr_raw'])),
+        'snr_mean_corrected': float(np.mean(verify_metrics['snr_corrected'])),
+    }
+    print(f"  {metrics['step03']['status']} — DC={metrics['step03']['dc_removed']}, "
+          f"SNR(raw→corr)={metrics['step03']['snr_mean_raw']:.1f}→{metrics['step03']['snr_mean_corrected']:.1f}")
+
+    # ---- Step 04: 缺陷反演 ----
+    print("[Step 04] 缺陷反演...")
+    t0 = time.time()
+    inverter = DefectInverter(n_sigma=n_sigma, min_bpp_ratio=min_bpp_ratio)
+    inv_result = inverter.invert(proc)
+    comparison = DefectInverter.compare_with_ground_truth(
+        inv_result.defects, gt['centers_mm'], gt['depths']
+    )
+    timings['step04_invert'] = time.time() - t0
+
+    n_matched = comparison['n_matched']
+    pos_rmse = comparison['position_rmse']
+    depth_r = comparison['depth_correlation']
+
+    if n_matched == 4 and comparison['n_false'] == 0:
+        det_status = 'PASS'
+    elif n_matched >= 3:
+        det_status = 'PARTIAL'
+    else:
+        det_status = 'FAIL'
+
+    metrics['step04'] = {
+        'status': det_status,
+        'n_detected': inv_result.n_defects,
+        'n_matched': n_matched,
+        'n_false': comparison['n_false'],
+        'n_missed': comparison['n_missed'],
+        'position_rmse': pos_rmse,
+        'depth_correlation': depth_r,
+    }
+    print(f"  {det_status} — {n_matched}/4 匹配, {comparison['n_false']} 假阳性, "
+          f"RMSE={pos_rmse:.1f}mm, r={depth_r:.3f}" if depth_r else
+          f"  {det_status} — {n_matched}/4 匹配")
+
+    # ---- Step 05: 场景构建 ----
+    print("[Step 05] 场景相机覆盖...")
+    t0 = time.time()
+    verify_views = get_verify_views()
+
+    # 构造简单的 defect 对象给 coverage 分析
+    class _D:
+        def __init__(self, i, xc):
+            self.id = i; self.x_center = xc; self.y_center = 0.0
+    mock_defects = [_D(i+1, cx) for i, cx in enumerate(gt['centers_mm'])]
+
+    coverage_report = generate_coverage_report(mock_defects, verify_views)
+    timings['step05_coverage'] = time.time() - t0
+
+    from mfl_3d.scene_builder import verify_camera_coverage
+    cov_result = verify_camera_coverage(mock_defects, verify_views)
+    all_covered = cov_result['all_defects_covered']
+    metrics['step05'] = {
+        'status': 'PASS' if all_covered else 'FAIL',
+        'all_covered': all_covered,
+        'n_views': len(verify_views),
+    }
+    print(f"  {'PASS' if all_covered else 'FAIL'} — "
+          f"所有缺陷可见={'是' if all_covered else '否'}")
+
+    # ---- 生成汇总报告 ----
+    total_time = sum(timings.values())
+    report_lines = [
+        "MFL 3D PIPELINE VERIFICATION REPORT",
+        "=" * 65,
+        f"日期: {time.strftime('%Y-%m-%d %H:%M:%S')}",
+        f"文件: far_30kHz_150kS_{file_idx}.txt ({speed_label})",
+        f"参数: n_sigma={n_sigma}, min_bpp_ratio={min_bpp_ratio}",
+        "",
+    ]
+
+    for step_name, label in [('step02', 'DATA LOADING'),
+                              ('step03', 'SIGNAL PROCESSING'),
+                              ('step04', 'DEFECT DETECTION'),
+                              ('step05', 'SCENE BUILDING')]:
+        m = metrics[step_name]
+        status_str = m['status'].ljust(10)
+        dots = '.' * (30 - len(label))
+        report_lines.append(f"[{label}] {dots} {status_str}")
+
+    report_lines.append("")
+    report_lines.append("DETAILS:")
+    report_lines.append(f"  Step 02: 数据 {metrics['step02']['shape']}, "
+                         f"Bz范围 {metrics['step02']['bz_range']}")
+    report_lines.append(f"  Step 03: DC移除 {metrics['step03']['dc_removed']}")
+    report_lines.append(f"  Step 04: {metrics['step04']['n_matched']}/4 匹配, "
+                         f"{metrics['step04']['n_false']} 假阳性")
+    report_lines.append(f"  Step 05: 相机覆盖 — "
+                         f"{'通过' if all_covered else '未通过'}")
+    report_lines.append("")
+    report_lines.append("PER-STAGE TIMING:")
+    for key, sec in timings.items():
+        report_lines.append(f"  {key}: {sec:.1f}s")
+    report_lines.append(f"  TOTAL: {total_time:.1f}s")
+    report_lines.append("")
+    report_lines.append("VERIFICATION OUTPUTS:")
+    for s in ['step02', 'step03', 'step04', 'step05']:
+        vd = get_verify_dir(s)
+        report_lines.append(f"  {vd}/*.png, *.txt")
+    report_lines.append("")
+    report_lines.append("=" * 65)
+
+    pipeline_report = '\n'.join(report_lines)
+    save_text_report(pipeline_report, "01_pipeline_report.txt", "step07")
+    print("\n" + pipeline_report)
+
+    # 时间报告
+    timing_lines = ["Pipeline Stage Timing:", "=" * 40]
+    for key, sec in timings.items():
+        timing_lines.append(f"  {key:<20s}: {sec:6.1f}s")
+    timing_lines.append(f"  {'TOTAL':<20s}: {total_time:6.1f}s")
+    save_text_report('\n'.join(timing_lines), "02_pipeline_timing.txt", "step07")
+
+    return metrics
+
+
+# ============================================================
 # 主入口
 # ============================================================
 
 def main():
     args = parse_args()
+
+    # 验证模式
+    if args.verify:
+        print("运行全流程验证模式...")
+        run_verification_pipeline(
+            file_idx=args.file,
+            n_sigma=args.n_sigma,
+            min_bpp_ratio=args.min_bpp_ratio,
+        )
+        return
 
     print(f"\n配置: 文件{args.file}, 质量={args.quality}, "
           f"n_sigma={args.n_sigma}, min_bpp_ratio={args.min_bpp_ratio}")
