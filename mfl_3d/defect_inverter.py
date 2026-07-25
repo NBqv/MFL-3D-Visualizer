@@ -493,6 +493,121 @@ class DefectInverter:
         return "\n".join(lines)
 
 
+    @staticmethod
+    def compare_with_ground_truth(detected_defects, gt_centers, gt_depths,
+                                   tolerance_mm=50.0):
+        """
+        将检测结果与 ground truth 做定量对比。
+
+        返回:
+            dict 包含 matched_pairs, missed, false_positives,
+            position_rmse, depth_correlation 等
+        """
+        from mfl_3d.verification import match_to_ground_truth
+
+        det_positions = [d.x_center for d in detected_defects]
+        match_result = match_to_ground_truth(det_positions, gt_centers, tolerance_mm)
+
+        # 位置 RMSE
+        pos_errors = [e for _, _, e in match_result['matched']]
+        if pos_errors:
+            position_rmse = float(np.sqrt(np.mean(np.array(pos_errors)**2)))
+        else:
+            position_rmse = float('inf')
+
+        # 深度相关性
+        det_depths = []
+        gt_depths_matched = []
+        for gt_idx, det_idx, _ in match_result['matched']:
+            det_depths.append(detected_defects[det_idx].bpp)
+            gt_depths_matched.append(gt_depths[gt_idx])
+
+        depth_correlation = None
+        if len(gt_depths_matched) >= 2:
+            depth_correlation = float(np.corrcoef(gt_depths_matched, det_depths)[0, 1])
+
+        # Bpp → 深度 线性拟合
+        bpp_slope = None
+        bpp_intercept = None
+        if len(gt_depths_matched) >= 2:
+            gt_arr = np.array(gt_depths_matched)
+            bpp_arr = np.array(det_depths)
+            A = np.vstack([bpp_arr, np.ones_like(bpp_arr)]).T
+            bpp_slope, bpp_intercept = np.linalg.lstsq(A, gt_arr, rcond=None)[0]
+
+        n_false = len(match_result['false_pos'])
+        n_missed = len(match_result['missed'])
+
+        return {
+            'matched_pairs': [(gt_idx, det_idx, err) for gt_idx, det_idx, err
+                              in match_result['matched']],
+            'missed': match_result['missed'],
+            'false_positives': match_result['false_pos'],
+            'position_rmse': position_rmse,
+            'depth_correlation': depth_correlation,
+            'bpp_slope': float(bpp_slope) if bpp_slope is not None else None,
+            'bpp_intercept': float(bpp_intercept) if bpp_intercept is not None else None,
+            'n_matched': len(match_result['matched']),
+            'n_gt': len(gt_centers),
+            'n_detected': len(detected_defects),
+            'n_false': n_false,
+            'n_missed': n_missed,
+        }
+
+    def run_parameter_sweep(self, processor, n_sigma_values=None,
+                             min_bpp_values=None):
+        """
+        参数网格搜索：测试多组 (n_sigma, min_bpp_ratio) 组合，
+        找到最优检测参数。
+
+        返回:
+            list[dict]: 每组参数的结果摘要
+        """
+        from mfl_3d.verification import load_ground_truth
+        gt = load_ground_truth()
+
+        if n_sigma_values is None:
+            n_sigma_values = [1.5, 2.0, 2.5, 3.0]
+        if min_bpp_values is None:
+            min_bpp_values = [0.10, 0.15, 0.20, 0.25]
+
+        results = []
+        total = len(n_sigma_values) * len(min_bpp_values)
+        count = 0
+
+        for ns in n_sigma_values:
+            for mb in min_bpp_values:
+                count += 1
+                print(f"  [{count}/{total}] n_sigma={ns}, min_bpp_ratio={mb}")
+
+                # 临时创建 inverter 并运行
+                inv = DefectInverter(
+                    n_sigma=ns, min_bpp_ratio=mb,
+                    min_channels=self.min_channels,
+                    min_width_mm=self.min_width_mm,
+                    merge_gap_mm=self.merge_gap_mm,
+                )
+                inv.invert(processor)
+                comparison = DefectInverter.compare_with_ground_truth(
+                    inv.result.defects, gt['centers_mm'], gt['depths']
+                )
+
+                results.append({
+                    'n_sigma': ns,
+                    'min_bpp_ratio': mb,
+                    'n_detected': inv.result.n_defects,
+                    'n_matched': comparison['n_matched'],
+                    'n_false': comparison['n_false'],
+                    'n_missed': comparison['n_missed'],
+                    'position_rmse': comparison['position_rmse'],
+                    'depth_correlation': comparison['depth_correlation'],
+                    'defects': inv.result.defects,
+                    'comparison': comparison,
+                })
+
+        return results
+
+
 def _extract_region_bpp(x, bz_channel, region):
     """提取区域内某通道的 Bpp。"""
     s, e, _ = region
@@ -504,21 +619,307 @@ def _extract_region_bpp(x, bz_channel, region):
 
 
 # ============================================================
-# 自测
+# 验证脚本
 # ============================================================
 if __name__ == "__main__":
+    import argparse
     from mfl_3d.data_loader import MFLDataLoader
     from mfl_3d.signal_processor import MFLProcessor
+    from mfl_3d.verification import (
+        get_verify_dir, load_ground_truth, plot_and_save,
+        save_text_report, check_matplotlib,
+    )
 
-    print("=" * 50)
-    print("缺陷反演自测")
-    print("=" * 50)
+    parser = argparse.ArgumentParser(description='Step-04 缺陷反演验证')
+    parser.add_argument('--file', type=int, default=1,
+                        help='数据文件编号 (1-6)，默认 1')
+    parser.add_argument('--n-sigma', type=float, default=2.0,
+                        help='检测阈值 (×σ)，默认 2.0')
+    parser.add_argument('--min-bpp-ratio', type=float, default=0.15,
+                        help='最小Bpp比例过滤，默认 0.15')
+    parser.add_argument('--sweep', action='store_true',
+                        help='运行参数网格搜索')
+    args = parser.parse_args()
 
+    file_idx = args.file
+    gt = load_ground_truth()
+    step = "step04"
+    HAS_MPL = check_matplotlib()
+
+    print("=" * 60)
+    print(f"STEP-04 缺陷反演验证 — 文件 {file_idx}")
+    print("=" * 60)
+
+    # ---- 加载 + 处理 ----
     loader = MFLDataLoader()
-    loader.load_file(1)
+    loader.load_file(file_idx)
     proc = MFLProcessor(loader)
     proc.process(method='sg')
 
-    inverter = DefectInverter()  # 使用默认参数
-    inverter.invert(proc)
+    x, y, bz = proc.x, proc.y, proc.bz_corrected
+
+    from mfl_3d.config import FILE_SPEEDS, PLATE_THICKNESS
+    speed_label = FILE_SPEEDS.get(file_idx, f"文件{file_idx}")
+
+    # ---- 反演 ----
+    inverter = DefectInverter(
+        n_sigma=args.n_sigma,
+        min_bpp_ratio=args.min_bpp_ratio,
+    )
+    inv_result = inverter.invert(proc)
     print(inverter.report())
+
+    detected = inv_result.defects
+    noise_sigma = inv_result.noise_sigma
+    threshold = inv_result.detection_threshold
+
+    # ================================================================
+    # 输出 1: 检测热力图（Bz + ground truth 圆圈 + 检测红框）
+    # ================================================================
+    if HAS_MPL:
+        import matplotlib.pyplot as plt
+        from matplotlib.patches import Rectangle, Ellipse
+
+        fig, ax = plt.subplots(figsize=(16, 8))
+        extent = [x[0], x[-1], y[0], y[-1]]
+        im = ax.imshow(bz.T, aspect='auto', origin='lower', extent=extent,
+                        cmap='RdBu_r', interpolation='bilinear')
+        cbar = fig.colorbar(im, ax=ax, label='Bz Corrected (V)', shrink=0.85)
+
+        # Ground truth: 绿色圆圈
+        for i, (cx, depth) in enumerate(zip(gt['centers_mm'], gt['depths'])):
+            cy = 0
+            circle = Ellipse((cx, cy), width=gt['length_mm'], height=gt['width_mm']*3,
+                              edgecolor='#2ecc71', facecolor='none',
+                              linewidth=2.5, linestyle='-', alpha=0.9)
+            ax.add_patch(circle)
+            ax.annotate(f'GT #{i+1}\n{depth}mm', xy=(cx, y[-1]),
+                         xytext=(0, 14), textcoords='offset points',
+                         fontsize=9, color='#2ecc71', fontweight='bold',
+                         ha='center', va='bottom')
+
+        # 检测结果: 红色矩形
+        colors_det = ['#e74c3c', '#e67e22', '#f39c12', '#c0392b',
+                       '#d35400', '#a93226']
+        for d in detected:
+            rect = Rectangle(
+                (d.x_center - d.width_x/2, d.y_center - d.width_y/2),
+                d.width_x, d.width_y,
+                edgecolor=colors_det[(d.id-1) % len(colors_det)],
+                facecolor='none', linewidth=2, linestyle='--', alpha=0.8
+            )
+            ax.add_patch(rect)
+            ax.annotate(f'D{d.id}', xy=(d.x_center, d.y_center + d.width_y/2),
+                         xytext=(0, 5), textcoords='offset points',
+                         fontsize=8, color='#e74c3c', fontweight='bold',
+                         ha='center')
+
+        ax.set_xlabel('X 位置 (mm)')
+        ax.set_ylabel('Y 位置 (mm)')
+        ax.set_title(f'缺陷检测验证 — {speed_label} | '
+                      f'{len(detected)} 检出 / 4 GT | '
+                      f'绿圈=GT, 红框=检测 (nσ={args.n_sigma}, bpp>{args.min_bpp_ratio})')
+        plt.tight_layout()
+        plot_and_save(fig, f"01_detection_heatmap_file{file_idx}.png", step)
+
+    # ================================================================
+    # 输出 2: Ground Truth 对比报告
+    # ================================================================
+    comparison = DefectInverter.compare_with_ground_truth(
+        detected, gt['centers_mm'], gt['depths'],
+        tolerance_mm=50.0
+    )
+
+    comp_lines = []
+    comp_lines.append("GROUND TRUTH COMPARISON REPORT")
+    comp_lines.append("=" * 60)
+    comp_lines.append(f"文件:    far_30kHz_150kS_{file_idx}.txt ({speed_label})")
+    comp_lines.append(f"参数:    n_sigma={args.n_sigma}, min_bpp_ratio={args.min_bpp_ratio}")
+    comp_lines.append(f"噪声 σ:  {noise_sigma:.5f} V")
+    comp_lines.append(f"阈值:    {threshold:.5f} V")
+    comp_lines.append("")
+
+    if comparison['matched_pairs']:
+        comp_lines.append(
+            f"{'GT#':>4} {'GT X':>8} {'Det#':>6} {'Det X':>8} "
+            f"{'Err mm':>8} {'GT深':>7} {'Bpp(V)':>10} {'形状':>6}"
+        )
+        comp_lines.append("-" * 60)
+        for gt_idx, det_idx, err in comparison['matched_pairs']:
+            d = detected[det_idx]
+            comp_lines.append(
+                f"{gt_idx+1:>4} {gt['centers_mm'][gt_idx]:>8.0f} "
+                f"{d.id:>6} {d.x_center:>8.0f} {err:>8.1f} "
+                f"{gt['depths'][gt_idx]:>7.0f} {d.bpp:>10.5f} "
+                f"{d.shape:>6}"
+            )
+
+    comp_lines.append("")
+    comp_lines.append("SUMMARY:")
+    comp_lines.append(f"  Matched:         {comparison['n_matched']}/{comparison['n_gt']}")
+    comp_lines.append(f"  Missed (FN):     {comparison['n_missed']}")
+    comp_lines.append(f"  False Positives: {comparison['n_false']}")
+    comp_lines.append(f"  Position RMSE:   {comparison['position_rmse']:.1f} mm "
+                      f"({'PASS' if comparison['position_rmse'] < 50 else 'FAIL'})")
+    if comparison['depth_correlation'] is not None:
+        comp_lines.append(f"  Depth Corr (r):  {comparison['depth_correlation']:.3f} "
+                          f"({'PASS' if comparison['depth_correlation'] > 0.7 else 'FAIL'})")
+    if comparison['bpp_slope'] is not None:
+        comp_lines.append(f"  Bpp→Depth:       depth = {comparison['bpp_slope']:.3f} × Bpp "
+                          f"+ {comparison['bpp_intercept']:.3f}")
+
+    # 对检测到的缺陷做简单诊断
+    comp_lines.append("")
+    if comparison['n_matched'] == 4 and comparison['n_false'] == 0:
+        comp_lines.append("VERDICT: PASS — 4/4 检出，无假阳性")
+    elif comparison['n_matched'] == 4 and comparison['n_false'] > 0:
+        comp_lines.append(f"VERDICT: ACCEPTABLE — 4/4 检出，{comparison['n_false']} 假阳性")
+    elif comparison['n_matched'] >= 3:
+        comp_lines.append(f"VERDICT: PARTIAL — {comparison['n_matched']}/4 检出")
+    else:
+        comp_lines.append(f"VERDICT: FAIL — 仅 {comparison['n_matched']}/4 检出")
+    comp_lines.append("=" * 60)
+
+    report_text = '\n'.join(comp_lines)
+    save_text_report(report_text, f"02_ground_truth_comparison_file{file_idx}.txt", step)
+    print('\n' + report_text)
+
+    # ================================================================
+    # 输出 3: 参数扫描
+    # ================================================================
+    if args.sweep:
+        print("\n运行参数网格搜索...")
+        sweep_results = inverter.run_parameter_sweep(proc)
+
+        if HAS_MPL:
+            # 提取网格
+            ns_vals = sorted(set(r['n_sigma'] for r in sweep_results))
+            mb_vals = sorted(set(r['min_bpp_ratio'] for r in sweep_results))
+
+            # RMSE 矩阵和 matched 矩阵
+            rmse_grid = np.zeros((len(mb_vals), len(ns_vals)))
+            matched_grid = np.zeros((len(mb_vals), len(ns_vals)), dtype=int)
+            for r in sweep_results:
+                i = mb_vals.index(r['min_bpp_ratio'])
+                j = ns_vals.index(r['n_sigma'])
+                rmse_grid[i, j] = (r['position_rmse']
+                                   if r['position_rmse'] != float('inf') else 100)
+                matched_grid[i, j] = r['n_matched']
+
+            fig3, (ax_a, ax_b) = plt.subplots(1, 2, figsize=(14, 5))
+
+            # 左: RMSE 热力图
+            im_a = ax_a.imshow(rmse_grid, aspect='auto', origin='lower',
+                                cmap='RdYlGn_r', vmin=0, vmax=100)
+            ax_a.set_xticks(range(len(ns_vals)))
+            ax_a.set_xticklabels([str(v) for v in ns_vals])
+            ax_a.set_yticks(range(len(mb_vals)))
+            ax_a.set_yticklabels([str(v) for v in mb_vals])
+            ax_a.set_xlabel('n_sigma')
+            ax_a.set_ylabel('min_bpp_ratio')
+            ax_a.set_title('Position RMSE (mm) — 越低越好')
+            for i in range(len(mb_vals)):
+                for j in range(len(ns_vals)):
+                    ax_a.text(j, i, f'{rmse_grid[i,j]:.0f}', ha='center',
+                              va='center', fontsize=9, fontweight='bold')
+            cbar_a = fig3.colorbar(im_a, ax=ax_a, shrink=0.85)
+
+            # 右: 检出数
+            im_b = ax_b.imshow(matched_grid, aspect='auto', origin='lower',
+                                cmap='RdYlGn', vmin=0, vmax=4)
+            ax_b.set_xticks(range(len(ns_vals)))
+            ax_b.set_xticklabels([str(v) for v in ns_vals])
+            ax_b.set_yticks(range(len(mb_vals)))
+            ax_b.set_yticklabels([str(v) for v in mb_vals])
+            ax_b.set_xlabel('n_sigma')
+            ax_b.set_ylabel('min_bpp_ratio')
+            ax_b.set_title('Matched Defects (目标=4)')
+            for i in range(len(mb_vals)):
+                for j in range(len(ns_vals)):
+                    ax_b.text(j, i, str(matched_grid[i, j]), ha='center',
+                              va='center', fontsize=11, fontweight='bold')
+            cbar_b = fig3.colorbar(im_b, ax=ax_b, shrink=0.85)
+
+            fig3.suptitle(f'参数网格搜索 — {speed_label}', fontsize=13,
+                           fontweight='bold')
+            plt.tight_layout()
+            plot_and_save(fig3, f"03_parameter_sweep_file{file_idx}.png", step)
+    else:
+        sweep_results = None
+        print("  (跳过参数扫描，加 --sweep 启用)")
+
+    # ================================================================
+    # 输出 4: 深度相关性散点图
+    # ================================================================
+    if HAS_MPL and comparison['matched_pairs']:
+        fig4, ax4 = plt.subplots(figsize=(8, 6))
+
+        gt_depths_list = []
+        bpp_list = []
+        det_ids = []
+        for gt_idx, det_idx, _ in comparison['matched_pairs']:
+            gt_depths_list.append(gt['depths'][gt_idx])
+            bpp_list.append(detected[det_idx].bpp)
+            det_ids.append(detected[det_idx].id)
+
+        ax4.scatter(bpp_list, gt_depths_list, c='#e74c3c', s=100,
+                     zorder=5, edgecolors='#2c3e50', linewidths=1)
+        for i, did in enumerate(det_ids):
+            ax4.annotate(f'D{did}', xy=(bpp_list[i], gt_depths_list[i]),
+                          xytext=(5, 5), textcoords='offset points',
+                          fontsize=9, fontweight='bold')
+
+        # 线性拟合
+        if len(bpp_list) >= 2:
+            z = np.polyfit(bpp_list, gt_depths_list, 1)
+            p = np.poly1d(z)
+            x_fit = np.linspace(min(bpp_list)*0.8, max(bpp_list)*1.1, 100)
+            ax4.plot(x_fit, p(x_fit), '--', color='#3498db', linewidth=1.5,
+                      label=f'拟合: depth={z[0]:.1f}×Bpp + {z[1]:.1f}')
+
+        ax4.set_xlabel('Bpp (V) — 信号强度')
+        ax4.set_ylabel('Ground Truth 深度 (mm)')
+        ax4.set_title(f'深度 vs Bpp 相关性 — {speed_label} '
+                       f'(r={comparison["depth_correlation"]:.3f})')
+        ax4.legend(fontsize=9)
+        ax4.grid(True, alpha=0.3)
+        plt.tight_layout()
+        plot_and_save(fig4, f"04_depth_correlation_file{file_idx}.png", step)
+
+    # ================================================================
+    # 输出 5: 四个 GT 位置的 Bz 剖面
+    # ================================================================
+    if HAS_MPL:
+        fig5, axes5 = plt.subplots(2, 2, figsize=(16, 10))
+        axes5 = axes5.flatten()
+
+        window_half = 25  # mm
+        colors_ch = plt.cm.viridis(np.linspace(0.1, 0.9, 10))
+
+        for i, (cx, depth) in enumerate(zip(gt['centers_mm'], gt['depths'])):
+            ax = axes5[i]
+            mask_w = (x >= cx - window_half) & (x <= cx + window_half)
+            xs = x[mask_w]
+
+            for ch in range(10):
+                ch_bz = bz[mask_w, ch]
+                ax.plot(xs, ch_bz, color=colors_ch[ch], linewidth=0.8,
+                         alpha=0.7, label=f'ch{ch}')
+
+            ax.set_title(f'Slot {i+1}: x={cx}mm, 深={depth}mm')
+            ax.set_xlabel('X (mm)')
+            ax.set_ylabel('Bz (V)')
+            ax.axhline(y=0, color='#95a5a6', linestyle='-', linewidth=0.5)
+            ax.grid(True, alpha=0.3)
+
+        # 图例放外面
+        handles, labels = axes5[0].get_legend_handles_labels()
+        fig5.legend(handles, labels, loc='lower center', ncol=10,
+                     fontsize=7, bbox_to_anchor=(0.5, -0.02))
+        fig5.suptitle(f'Bz 多通道剖面 @ GT 缺陷位置 — {speed_label}',
+                       fontsize=13, fontweight='bold')
+        plt.tight_layout()
+        plot_and_save(fig5, f"05_bz_profiles_at_defects_file{file_idx}.png", step)
+
+    print(f"\n验证输出目录: {get_verify_dir(step)}")
+    print("完成 — 检查检测热力图、GT对比报告、参数扫描结果判断反演是否准确。")
