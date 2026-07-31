@@ -281,6 +281,7 @@ if __name__ == "__main__":
     from mfl_3d.verification import (
         get_verify_dir, load_ground_truth, plot_and_save,
         save_text_report, check_matplotlib, encoder_stats,
+        map_gt_to_x_axis,
     )
 
     parser = argparse.ArgumentParser(description='Step-02 数据加载验证')
@@ -305,6 +306,9 @@ if __name__ == "__main__":
     x, y, bz = loader.get_grid_data()
     xc, bz_center = loader.get_center_profile()
 
+    # 将 GT 位置从 0~1150mm 坐标系映射到实际 X 轴
+    gt_x = map_gt_to_x_axis(gt['centers_mm'], x)
+
     speed_label = f"文件{file_idx}"
     from mfl_3d.config import FILE_SPEEDS
     if file_idx in FILE_SPEEDS:
@@ -321,7 +325,7 @@ if __name__ == "__main__":
         # --- 上图: 10通道 Bz 热力图 ---
         extent = [x[0], x[-1], y[0], y[-1]]
         im = ax1.imshow(bz.T, aspect='auto', origin='lower', extent=extent,
-                         cmap='RdBu_r', interpolation='bilinear')
+                         cmap='plasma', interpolation='bilinear')
         cbar = fig.colorbar(im, ax=ax1, label='Bz (V)', shrink=0.92)
         ax1.set_ylabel('Y 位置 (mm)')
         ax1.set_title(f'原始 Bz 热力图 (10通道) — {speed_label} | '
@@ -329,7 +333,7 @@ if __name__ == "__main__":
 
         # Ground truth 竖虚线 + 标注
         colors_gt = ['#2ecc71', '#27ae60', '#1abc9c', '#16a085']
-        for i, (cx, depth) in enumerate(zip(gt['centers_mm'], gt['depths'])):
+        for i, (cx, depth) in enumerate(zip(gt_x, gt['depths'])):
             color = colors_gt[i % len(colors_gt)]
             ax1.axvline(x=cx, color=color, linestyle='--', linewidth=2, alpha=0.8)
             ax1.annotate(f'Slot {i+1}\n{depth}mm',
@@ -346,7 +350,7 @@ if __name__ == "__main__":
         ax2.set_xlabel('X 位置 (mm)')
         ax2.set_ylabel('Bz (V)')
         ax2.set_title(f'中心通道 (ch4) Bz 剖面')
-        for i, (cx, depth) in enumerate(zip(gt['centers_mm'], gt['depths'])):
+        for i, (cx, depth) in enumerate(zip(gt_x, gt['depths'])):
             color = colors_gt[i % len(colors_gt)]
             ax2.axvline(x=cx, color=color, linestyle='--', linewidth=1.5, alpha=0.8)
             ax2.annotate(f'{depth}mm', xy=(cx, bz_center.max()),
@@ -368,11 +372,12 @@ if __name__ == "__main__":
 
         # --- 上图: 均匀位置 ---
         x_uni = loader.x_pos_uniform
+        gt_uni = map_gt_to_x_axis(gt['centers_mm'], x_uni)
         ax = axes[0]
         ax.plot(x_uni, bz_center, color='#3498db', linewidth=0.5, alpha=0.8)
         ax.set_ylabel('Bz (V)')
         ax.set_title('均匀位置估算 (150k samples → 0~1150mm)', fontsize=11)
-        for i, (cx, depth) in enumerate(zip(gt['centers_mm'], gt['depths'])):
+        for i, (cx, depth) in enumerate(zip(gt_uni, gt['depths'])):
             ax.axvline(x=cx, color='#e74c3c', linestyle='--', linewidth=1.5, alpha=0.7)
             ax.annotate(f'Slot {i+1} ({depth}mm)', xy=(cx, bz_center.max()*0.85),
                          fontsize=8, color='#e74c3c', ha='center')
@@ -381,12 +386,13 @@ if __name__ == "__main__":
         # --- 下图: 编码器位置 ---
         if loader.x_pos_encoder is not None:
             x_enc = loader.x_pos_encoder
+            gt_enc = map_gt_to_x_axis(gt['centers_mm'], x_enc)
             ax = axes[1]
             ax.plot(x_enc, bz_center, color='#e67e22', linewidth=0.5, alpha=0.8)
             ax.set_xlabel('X 位置 (mm)')
             ax.set_ylabel('Bz (V)')
             ax.set_title('编码器位置估算 (解包 → mm)', fontsize=11)
-            for i, (cx, depth) in enumerate(zip(gt['centers_mm'], gt['depths'])):
+            for i, (cx, depth) in enumerate(zip(gt_enc, gt['depths'])):
                 ax.axvline(x=cx, color='#e74c3c', linestyle='--', linewidth=1.5, alpha=0.7)
                 ax.annotate(f'Slot {i+1} ({depth}mm)', xy=(cx, bz_center.max()*0.85),
                              fontsize=8, color='#e74c3c', ha='center')

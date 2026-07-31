@@ -87,6 +87,36 @@ def load_ground_truth():
     }
 
 
+def map_gt_to_x_axis(gt_centers, x_actual, plate_length=None):
+    """
+    将 ground truth 位置从 0~plate_length 坐标系映射到实际 X 轴。
+
+    因为编码器给出的实际行程可能 ≠ 钢板长度（如编码器走了 1033mm
+    但钢板是 1150mm），GT 位置需要按比例缩放。
+
+    参数:
+        gt_centers:    GT 中心位置列表（在 0~plate_length 坐标系）
+        x_actual:      实际的 X 轴数组
+        plate_length:  钢板长度，默认从 config 读取
+
+    返回:
+        list[float]: 映射后的 GT 位置
+    """
+    from mfl_3d.config import PLATE_LENGTH
+    if plate_length is None:
+        plate_length = PLATE_LENGTH
+
+    x_min = float(np.min(x_actual))
+    x_max = float(np.max(x_actual))
+    x_range = x_max - x_min
+
+    mapped = []
+    for cx in gt_centers:
+        frac = cx / plate_length  # GT 在钢板上的相对位置 (0~1)
+        mapped.append(x_min + frac * x_range)
+    return mapped
+
+
 # ============================================================
 # 通用绘图保存
 # ============================================================

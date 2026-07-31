@@ -42,9 +42,17 @@ class Defect:
     aspect_ratio: float = 1.0      # width_x / width_y
     confidence: float = 0.0        # 检测置信度 (0~1)
     channel_pps: list = field(default_factory=list)  # 各通道峰峰值
+    fit_x1: float = None           # 磁偶极子拟合：左边缘 (mm)
+    fit_x2: float = None           # 磁偶极子拟合：右边缘 (mm)
+    fit_h_eff: float = None        # 磁偶极子拟合：有效深度 (mm)
+    fit_A: float = None            # 磁偶极子拟合：振幅 (V·mm)
+    fit_r2: float = None           # 磁偶极子拟合：R²
 
     def to_dict(self):
-        return asdict(self)
+        d = asdict(self)
+        # 清理 None 值
+        return {k: v for k, v in d.items()
+                if v is not None and not k.startswith('_')}
 
 
 @dataclass
@@ -179,6 +187,110 @@ def find_defects_2d(x, y, bz_grid, sigma, n_sigma=3.0, min_channels=3, min_width
     return defects
 
 
+def find_defects_multichannel(x, y, bz_grid, sigma, n_sigma=2.0,
+                              min_channels=3, min_width_mm=5,
+                              smooth_window_mm=10):
+    """
+    多通道融合缺陷检测 — 把 10 通道 |Bz| 沿 Y 方向求和，
+    然后找叠加后的峰值。对弱信号比 2D 连通域法更敏感。
+
+    原理：真缺陷在多个相邻通道同时有信号 →
+         叠加后增强。噪声只在单个通道 →
+         叠加后不变。信噪比提升约 √N 倍。
+
+    参数:
+        x, y, bz_grid: 和 find_defects_2d 相同
+        sigma:          噪声标准差
+        n_sigma:        阈值倍数
+        min_channels:   最少跨通道数
+        min_width_mm:   最小 X 宽度 (mm)
+        smooth_window_mm: 平滑窗口 (mm)
+
+    返回:
+        defects: list of (x_start_idx, x_end_idx, ch_start, ch_end, bpp)
+    """
+    from scipy.ndimage import uniform_filter1d
+    from scipy.signal import find_peaks
+
+    dx = x[1] - x[0]
+    abs_bz = np.abs(np.asarray(bz_grid, dtype=np.float64))
+    n_x, n_ch = abs_bz.shape
+
+    # 1. 每条通道独立平滑（小窗口去毛刺）
+    smooth_samples = max(3, int(smooth_window_mm / dx))
+    if smooth_samples % 2 == 0:
+        smooth_samples += 1
+    abs_smooth = np.zeros_like(abs_bz)
+    for ch in range(n_ch):
+        abs_smooth[:, ch] = uniform_filter1d(abs_bz[:, ch], size=smooth_samples)
+
+    # 2. 沿 Y（通道）求和 → "总磁异常"曲线
+    activity = abs_smooth.sum(axis=1)
+
+    # 3. 平滑活动曲线
+    window_big = max(51, int(5.0 / dx))  # ~5mm
+    if window_big % 2 == 0:
+        window_big += 1
+    activity_smooth = uniform_filter1d(activity, size=window_big)
+
+    # 4. 阈值
+    # 噪声在 sum 后的标准差 ≈ sigma × √n_ch
+    noise_sum = sigma * np.sqrt(n_ch)
+    threshold = n_sigma * noise_sum
+
+    # 5. 找峰值 — 间距至少 30mm，峰必须比周围显著突出
+    min_dist_samples = max(50, int(30.0 / dx))  # 最少 30mm 间距
+    peaks, props = find_peaks(activity_smooth, height=threshold,
+                               distance=min_dist_samples,
+                               prominence=threshold * 0.5)
+
+    if len(peaks) == 0:
+        return []
+
+    # 6. 对每个峰，确定 X 范围和跨通道范围
+    defects = []
+    for pk in peaks:
+        pk_height = props['peak_heights'][list(peaks).index(pk)]
+
+        # 找峰的半高宽作为 X 范围
+        half_h = pk_height * 0.5
+        # 向左找
+        x_start = pk
+        while x_start > 0 and activity_smooth[x_start] > half_h:
+            x_start -= 1
+        # 向右找
+        x_end = pk
+        while x_end < n_x - 1 and activity_smooth[x_end] > half_h:
+            x_end += 1
+
+        x_width = x_end - x_start
+        if x_width < min_width_mm / dx:
+            continue
+
+        # 找这个 X 范围内哪些通道有信号
+        region_abs = abs_smooth[x_start:x_end+1, :]
+        ch_means = region_abs.mean(axis=0)
+        # 有信号的通道：均值 > half threshold/n_ch
+        ch_active = ch_means > (threshold / n_ch * 0.3)
+        active_indices = np.where(ch_active)[0]
+
+        if len(active_indices) < min_channels:
+            continue
+
+        ch_start = active_indices[0]
+        ch_end = active_indices[-1]
+
+        # Bpp: 取原始 Bz 在这个区域的最大峰峰值
+        region_bz_orig = bz_grid[x_start:x_end+1, ch_start:ch_end+1]
+        bpp = float(region_bz_orig.max() - region_bz_orig.min())
+
+        defects.append((x_start, x_end, ch_start, ch_end, bpp))
+
+    # 按 x 排序
+    defects.sort(key=lambda d: d[0])
+    return defects
+
+
 def merge_nearby_regions(regions, x, max_gap_mm=80):
     """合并间距小于 max_gap_mm 的相邻区域（正负峰对合并为一个缺陷）。"""
     if not regions:
@@ -273,19 +385,174 @@ def classify_shape(width_x, width_y, peak_dist):
         return "pit", ar
 
 
+def dipole_bz_model(x, A, x1, x2, h):
+    """
+    磁偶极子线模型 — 矩形槽的 Bz 法向分量。
+
+    两个边缘各等效为一条磁偶极子线，极性相反。
+    Bz(x) = A × [(x-x1)/((x-x1)²+h²) - (x-x2)/((x-x2)²+h²)]
+
+    参数:
+        x:  (N,) 位置坐标 (mm)
+        A:  振幅 (V·mm)，正比于磁化强度 × 槽深
+        x1: 左边缘位置 (mm)
+        x2: 右边缘位置 (mm)
+        h:  有效深度 (mm)，包含提离 + 缺陷等效深度
+
+    返回:
+        Bz: (N,) 理论磁场值 (V)
+    """
+    x = np.asarray(x, dtype=np.float64)
+    return A * ((x - x1) / ((x - x1)**2 + h**2) -
+                (x - x2) / ((x - x2)**2 + h**2))
+
+
+def fit_defect_profile(x, bz_profile, x_center_guess, pp_guess):
+    """
+    用磁偶极子模型拟合单个 Bz 剖面，反演缺陷几何参数。
+
+    参数:
+        x:          (N,) 位置坐标 (mm)
+        bz_profile: (N,) 校正后 Bz 值 (V)
+        x_center_guess: 缺陷中心初始估计 (mm)
+        pp_guess:  峰峰值初始估计 (V)
+
+    返回:
+        dict: {
+            'x1': 左边缘 (mm),
+            'x2': 右边缘 (mm),
+            'width': 槽宽 (mm),
+            'h_eff': 有效深度 (mm),
+            'A': 振幅 (V·mm),
+            'depth_est': 估算槽深 (mm),
+            'r_squared': 拟合优度,
+            'success': True/False,
+            'fitted_curve': (N,) 最佳拟合曲线,
+        }
+        拟合失败时返回 None
+    """
+    from scipy.optimize import curve_fit
+
+    x_arr = np.asarray(x, dtype=np.float64)
+    bz_arr = np.asarray(bz_profile, dtype=np.float64)
+
+    # 初始猜测
+    half_w = max(1.0, pp_guess * 2)  # 半宽估计 ~ 峰间距 / 2
+    A0 = pp_guess * 5.0              # 振幅初始估计
+    x1_0 = x_center_guess - half_w
+    x2_0 = x_center_guess + half_w
+    h0 = 5.0                         # 有效深度初始 ~5mm
+
+    p0 = [A0, x1_0, x2_0, h0]
+
+    # 边界
+    bounds_lower = [0, x_arr.min(), x_arr.min(), 0.5]
+    bounds_upper = [A0 * 100, x_arr.max(), x_arr.max(), 50.0]
+
+    try:
+        popt, pcov = curve_fit(
+            dipole_bz_model, x_arr, bz_arr,
+            p0=p0,
+            bounds=(bounds_lower, bounds_upper),
+            maxfev=2000,
+        )
+        A_fit, x1_fit, x2_fit, h_fit = popt
+
+        # 确保 x1 < x2
+        if x1_fit > x2_fit:
+            x1_fit, x2_fit = x2_fit, x1_fit
+
+        width_fit = abs(x2_fit - x1_fit)
+
+        # 拟合优度
+        fitted = dipole_bz_model(x_arr, *popt)
+        ss_res = np.sum((bz_arr - fitted)**2)
+        ss_tot = np.sum((bz_arr - np.mean(bz_arr))**2)
+        r_squared = 1.0 - ss_res / ss_tot if ss_tot > 0 else 0.0
+
+        # 深度估算：h_fit 包含提离 + 等效深度
+        # 提离约 1mm，深度 ≈ (h_fit - 1.0)，限制在 0~10mm
+        depth_est = max(0.0, min(10.0, h_fit - 1.0))
+
+        return {
+            'x1': float(x1_fit),
+            'x2': float(x2_fit),
+            'width': width_fit,
+            'h_eff': float(h_fit),
+            'A': float(A_fit),
+            'depth_est': depth_est,
+            'r_squared': r_squared,
+            'success': r_squared > 0.3,
+            'fitted_curve': fitted,
+        }
+    except Exception as e:
+        return {
+            'success': False,
+            'error': str(e),
+        }
+
+
+def fit_all_channels(x, y, bz_grid, region_xs, region_xe, region_cs, region_ce,
+                      max_channels=3, min_bpp=0.003):
+    """
+    对信号最强的几个通道分别拟合，取 R² 最高的作为结果。
+
+    只拟合最强通道（默认 3 个），大幅加速。Bpp < min_bpp 的通道跳过。
+
+    返回:
+        dict 或 None
+    """
+    xc = float((x[region_xs] + x[region_xe]) / 2)
+
+    # 计算每个通道的 Bpp，选最强的
+    ch_pps = []
+    for ch in range(region_cs, region_ce + 1):
+        seg = bz_grid[region_xs:region_xe+1, ch]
+        pp = float(seg.max() - seg.min())
+        ch_pps.append((ch, pp))
+
+    # 按 Bpp 降序，取前 max_channels 个
+    ch_pps.sort(key=lambda x: x[1], reverse=True)
+    top_channels = [ch for ch, pp in ch_pps[:max_channels] if pp >= min_bpp]
+
+    if not top_channels:
+        return None
+
+    all_results = []
+    for ch in top_channels:
+        seg = bz_grid[region_xs:region_xe+1, ch]
+        pp = float(seg.max() - seg.min())
+        x_seg = x[region_xs:region_xe+1]
+        r = fit_defect_profile(x_seg, seg, xc, pp)
+        if r and r['success']:
+            all_results.append(r)
+
+    if not all_results:
+        return None
+
+    # 取 R² 最高的那个
+    rs = [r['r_squared'] for r in all_results]
+    best = all_results[np.argmax(rs)]
+
+    return {
+        'x1': best['x1'],
+        'x2': best['x2'],
+        'width': best['width'],
+        'h_eff': best['h_eff'],
+        'A': best['A'],
+        'depth_est': best['depth_est'],
+        'r_squared': best['r_squared'],
+        'success': True,
+        'n_channels_fitted': len(all_results),
+        'fitted_curve': best['fitted_curve'],
+    }
+
+
 def estimate_depth_from_bpp(bpp, plate_thickness=None):
     """
-    从峰峰值估算缺陷深度。
-
-    物理关系: Bpp ∝ depth^α, α≈1~2。
-    此处使用线性近似: depth = (bpp / bpp_ref) * max_depth.
-
-    在没有已知校准缺陷的情况下，用 plate_thickness 作为深度上限，
-    用信号中的最大 bpp 作为参考。
-
-    注意: 这是相对估算，需要用户后续用已知缺陷校准。
+    从峰峰值估算缺陷深度（旧方法，保留兼容，推荐用 fit_defect_profile）。
     """
-    return bpp  # 先返回原始 bpp，调用方做归一化
+    return bpp
 
 
 # ============================================================
@@ -306,7 +573,9 @@ class DefectInverter:
     """
 
     def __init__(self, n_sigma=2.0, min_channels=3, min_width_mm=10,
-                 min_bpp_ratio=0.15, merge_gap_mm=60):
+                 min_bpp_ratio=0.15, merge_gap_mm=60,
+                 detection_method='2d_connected',
+                 use_model_fit=True):
         """
         参数:
             n_sigma: 异常检测阈值 (×噪声σ)，默认 2.0
@@ -314,12 +583,15 @@ class DefectInverter:
             min_width_mm: 最小缺陷宽度 (mm)，默认 10
             min_bpp_ratio: 最小 Bpp 比例（相对最强峰的比值），用于过滤噪声
             merge_gap_mm: 合并相邻候选的间距 (mm)
+            detection_method: 'multichannel' (推荐) 或 '2d_connected'
         """
         self.n_sigma = n_sigma
         self.min_channels = min_channels
         self.min_width_mm = min_width_mm
         self.min_bpp_ratio = min_bpp_ratio
         self.merge_gap_mm = merge_gap_mm
+        self.detection_method = detection_method
+        self.use_model_fit = use_model_fit
         self.result = None
 
     def invert(self, processor_or_grid, x=None, y=None):
@@ -360,14 +632,23 @@ class DefectInverter:
         print(f"  噪声 σ = {sigma:.5f} V")
         print(f"  检测阈值 = {threshold:.5f} V ({self.n_sigma}σ)")
 
-        # 2. 2D 缺陷检测
-        raw_defects = find_defects_2d(
-            x, y, bz, sigma,
-            n_sigma=self.n_sigma,
-            min_channels=self.min_channels,
-            min_width_mm=self.min_width_mm,
-        )
-        print(f"  2D聚类候选缺陷: {len(raw_defects)}")
+        # 2. 缺陷检测
+        if self.detection_method == '2d_connected':
+            raw_defects = find_defects_2d(
+                x, y, bz, sigma,
+                n_sigma=self.n_sigma,
+                min_channels=self.min_channels,
+                min_width_mm=self.min_width_mm,
+            )
+            print(f"  2D连通域候选缺陷: {len(raw_defects)}")
+        else:
+            raw_defects = find_defects_multichannel(
+                x, y, bz, sigma,
+                n_sigma=self.n_sigma,
+                min_channels=self.min_channels,
+                min_width_mm=self.min_width_mm,
+            )
+            print(f"  多通道融合候选缺陷: {len(raw_defects)}")
 
         # 3. 过滤：只保留 Bpp > max_bpp * min_bpp_ratio 的
         if raw_defects:
@@ -438,13 +719,39 @@ class DefectInverter:
             )
             defects.append(defect)
 
-        # 5. 深度校准（归一化到板厚）
-        if defects:
+        # 5. 磁偶极子模型拟合 → 精确几何参数（可选）
+        if defects and self.use_model_fit:
+            for d_idx, d in enumerate(defects):
+                candidate = candidates[d_idx]
+                xs, xe, cs, ce, bpp_val = candidate
+
+                fit_result = fit_all_channels(x, y, bz, xs, xe, cs, ce)
+
+                if fit_result and fit_result['success']:
+                    d.x_center = (fit_result['x1'] + fit_result['x2']) / 2
+                    d.width_x = fit_result['width']
+                    d.depth_est = round(fit_result['depth_est'], 2)
+                    d.peak_distance = fit_result['width']
+                    d.confidence = min(1.0, fit_result['r_squared'])
+                    d.fit_x1 = round(fit_result['x1'], 2)
+                    d.fit_x2 = round(fit_result['x2'], 2)
+                    d.fit_h_eff = round(fit_result['h_eff'], 2)
+                    d.fit_A = round(fit_result['A'], 4)
+                    d.fit_r2 = round(fit_result['r_squared'], 3)
+                else:
+                    d.depth_est = round(d.bpp / max(d.bpp for d in defects) *
+                                        PLATE_THICKNESS * 0.8, 2) if defects else 0.0
+        elif defects:
+            # 不用模型拟合时，Bpp 归一化估算深度
             max_bpp = max(d.bpp for d in defects)
             if max_bpp > 0:
                 for d in defects:
-                    # 最强者对应板厚的 80%（保守估计）
                     d.depth_est = round(d.bpp / max_bpp * PLATE_THICKNESS * 0.8, 2)
+
+            # 重新按 x 排序
+            defects.sort(key=lambda d: d.x_center)
+            for i, d in enumerate(defects):
+                d.id = i + 1
 
         # 6. 构建结果
         self.result = InversionResult(
@@ -457,10 +764,15 @@ class DefectInverter:
 
         print(f"  [OK] 反演完成: {len(defects)} 个缺陷")
         for d in defects:
+            fit_info = ""
+            if d.fit_r2 is not None:
+                fit_info = (f" x1={d.fit_x1:.1f} x2={d.fit_x2:.1f} "
+                           f"R²={d.fit_r2:.3f}")
             print(f"     #{d.id}: x={d.x_center:.0f}mm y={d.y_center:.1f}mm "
                   f"深~{d.depth_est:.1f}mm 宽x={d.width_x:.1f}mm "
                   f"宽y={d.width_y:.1f}mm 形={d.shape} "
-                  f"Bpp={d.bpp:.4f}V 可信={d.confidence:.2f}")
+                  f"Bpp={d.bpp:.4f}V 可信={d.confidence:.2f}"
+                  + fit_info)
 
         return self.result
 
@@ -628,6 +940,7 @@ if __name__ == "__main__":
     from mfl_3d.verification import (
         get_verify_dir, load_ground_truth, plot_and_save,
         save_text_report, check_matplotlib,
+        map_gt_to_x_axis,
     )
 
     parser = argparse.ArgumentParser(description='Step-04 缺陷反演验证')
@@ -658,6 +971,9 @@ if __name__ == "__main__":
 
     x, y, bz = proc.x, proc.y, proc.bz_corrected
 
+    # 将 GT 位置映射到实际 X 轴
+    gt_x = map_gt_to_x_axis(gt['centers_mm'], x)
+
     from mfl_3d.config import FILE_SPEEDS, PLATE_THICKNESS
     speed_label = FILE_SPEEDS.get(file_idx, f"文件{file_idx}")
 
@@ -683,11 +999,11 @@ if __name__ == "__main__":
         fig, ax = plt.subplots(figsize=(16, 8))
         extent = [x[0], x[-1], y[0], y[-1]]
         im = ax.imshow(bz.T, aspect='auto', origin='lower', extent=extent,
-                        cmap='RdBu_r', interpolation='bilinear')
+                        cmap='coolwarm', interpolation='bilinear')
         cbar = fig.colorbar(im, ax=ax, label='Bz Corrected (V)', shrink=0.85)
 
         # Ground truth: 绿色圆圈
-        for i, (cx, depth) in enumerate(zip(gt['centers_mm'], gt['depths'])):
+        for i, (cx, depth) in enumerate(zip(gt_x, gt['depths'])):
             cy = 0
             circle = Ellipse((cx, cy), width=gt['length_mm'], height=gt['width_mm']*3,
                               edgecolor='#2ecc71', facecolor='none',
@@ -726,7 +1042,7 @@ if __name__ == "__main__":
     # 输出 2: Ground Truth 对比报告
     # ================================================================
     comparison = DefectInverter.compare_with_ground_truth(
-        detected, gt['centers_mm'], gt['depths'],
+        detected, gt_x, gt['depths'],
         tolerance_mm=50.0
     )
 
@@ -898,7 +1214,7 @@ if __name__ == "__main__":
         window_half = 25  # mm
         colors_ch = plt.cm.viridis(np.linspace(0.1, 0.9, 10))
 
-        for i, (cx, depth) in enumerate(zip(gt['centers_mm'], gt['depths'])):
+        for i, (cx, depth) in enumerate(zip(gt_x, gt['depths'])):
             ax = axes5[i]
             mask_w = (x >= cx - window_half) & (x <= cx + window_half)
             xs = x[mask_w]
@@ -922,6 +1238,70 @@ if __name__ == "__main__":
                        fontsize=13, fontweight='bold')
         plt.tight_layout()
         plot_and_save(fig5, f"05_bz_profiles_at_defects_file{file_idx}.png", step)
+
+    # ================================================================
+    # 输出 6: 磁偶极子拟合曲线（实测 vs 模型）
+    # ================================================================
+    if HAS_MPL and detected:
+        # 对每个检出缺陷，取中心通道画实测 + 拟合曲线
+        n_det = len(detected)
+        n_cols = min(3, n_det)
+        n_rows = (n_det + n_cols - 1) // n_cols
+        fig6, axes6 = plt.subplots(n_rows, n_cols, figsize=(5*n_cols, 4*n_rows))
+        if n_det == 1:
+            axes6 = np.array([axes6])
+        axes6 = np.atleast_1d(axes6).flatten()
+
+        for idx, d in enumerate(detected):
+            ax = axes6[idx]
+            # 找这个缺陷信号最强的通道
+            ch_pps = d.channel_pps if d.channel_pps else []
+            best_ch = int(np.argmax(ch_pps)) if len(ch_pps) > 0 else bz.shape[1] // 2
+
+            window_mm = 30.0
+            dx = x[1] - x[0]
+            half_win = max(100, int(window_mm / dx))
+            cx_idx = int(np.searchsorted(x, d.x_center))
+            lo = max(0, cx_idx - half_win)
+            hi = min(len(x), cx_idx + half_win)
+            xs = x[lo:hi]
+            ys = bz[lo:hi, best_ch]
+
+            # 实测
+            ax.plot(xs, ys, color='#2c3e50', linewidth=0.8, alpha=0.9,
+                     label='实测 Bz')
+
+            # 拟合曲线 — 用存储的拟合参数
+            if d.fit_r2 is not None and d.fit_r2 > 0 and d.fit_A is not None:
+                fitted = dipole_bz_model(xs, d.fit_A,
+                                          d.fit_x1, d.fit_x2,
+                                          d.fit_h_eff)
+                ax.plot(xs, fitted, color='#e74c3c', linewidth=2.0, alpha=0.9,
+                         linestyle='--', label=f'模型拟合 (R²={d.fit_r2:.3f})')
+                # 标注边缘位置
+                ax.axvline(x=d.fit_x1, color='#e74c3c', linestyle=':',
+                            linewidth=1, alpha=0.5)
+                ax.axvline(x=d.fit_x2, color='#e74c3c', linestyle=':',
+                            linewidth=1, alpha=0.5)
+
+            ax.axhline(y=0, color='#95a5a6', linewidth=0.5)
+            ax.set_title(f'#{d.id}: x={d.x_center:.0f}mm 深~{d.depth_est:.1f}mm '
+                          f'宽={d.width_x:.1f}mm  '
+                          f'R²={d.fit_r2 if d.fit_r2 else "N/A"}')
+            ax.set_xlabel('X (mm)')
+            ax.set_ylabel('Bz (V)')
+            ax.legend(fontsize=8)
+            ax.grid(True, alpha=0.3)
+
+        # 隐藏多余的 subplot
+        for idx in range(n_det, len(axes6)):
+            axes6[idx].set_visible(False)
+
+        fig6.suptitle(f'磁偶极子模型拟合 — {speed_label} | '
+                       f'红色虚线=拟合, 竖线=边缘位置',
+                       fontsize=13, fontweight='bold')
+        plt.tight_layout()
+        plot_and_save(fig6, f"06_dipole_fit_file{file_idx}.png", step)
 
     print(f"\n验证输出目录: {get_verify_dir(step)}")
     print("完成 — 检查检测热力图、GT对比报告、参数扫描结果判断反演是否准确。")

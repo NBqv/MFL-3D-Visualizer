@@ -419,6 +419,7 @@ if __name__ == "__main__":
     from mfl_3d.verification import (
         get_verify_dir, load_ground_truth, plot_and_save,
         save_text_report, check_matplotlib,
+        map_gt_to_x_axis,
     )
 
     parser = argparse.ArgumentParser(description='Step-03 信号处理验证')
@@ -448,6 +449,9 @@ if __name__ == "__main__":
 
     xc, bz_cent_corr = proc.get_center_profile()
     _, bz_cent_raw = loader.get_center_profile()
+
+    # 将 GT 位置映射到实际 X 轴
+    gt_x = map_gt_to_x_axis(gt['centers_mm'], x)
 
     from mfl_3d.config import FILE_SPEEDS, BASELINE_WINDOW
     speed_label = FILE_SPEEDS.get(file_idx, f"文件{file_idx}")
@@ -481,7 +485,7 @@ if __name__ == "__main__":
         ax.set_title(f'原始信号 + 基线 (SG window={BASELINE_WINDOW})')
         ax.legend(loc='upper right', fontsize=8)
         ax.grid(True, alpha=0.3)
-        for i, cx in enumerate(gt['centers_mm']):
+        for i, cx in enumerate(gt_x):
             ax.axvline(x=cx, color='#27ae60', linestyle=':', linewidth=1, alpha=0.6)
 
         # --- 面板2: 校正后 ---
@@ -491,7 +495,7 @@ if __name__ == "__main__":
         ax.set_ylabel('Bz (V)')
         ax.set_title('校正后 Bz（应围绕 0 振荡）')
         ax.grid(True, alpha=0.3)
-        for i, (cx, depth) in enumerate(zip(gt['centers_mm'], gt['depths'])):
+        for i, (cx, depth) in enumerate(zip(gt_x, gt['depths'])):
             ax.axvline(x=cx, color='#27ae60', linestyle=':', linewidth=1, alpha=0.6)
             ax.annotate(f'{depth}mm', xy=(cx, bz_cent_corr[mask].max() * 0.8),
                          fontsize=8, color='#27ae60', ha='center')
@@ -505,7 +509,7 @@ if __name__ == "__main__":
         ax.set_ylabel('|Bz| (V)')
         ax.set_title('|Bz| 绝对值（缺陷位置应有明显峰值）')
         ax.grid(True, alpha=0.3)
-        for i, (cx, depth) in enumerate(zip(gt['centers_mm'], gt['depths'])):
+        for i, (cx, depth) in enumerate(zip(gt_x, gt['depths'])):
             ax.axvline(x=cx, color='#27ae60', linestyle='--', linewidth=1.5, alpha=0.7)
             ax.annotate(f'Slot {i+1} ({depth}mm)', xy=(cx, abs_bz.max() * 0.9),
                          fontsize=8, color='#27ae60', ha='center',
@@ -519,30 +523,33 @@ if __name__ == "__main__":
     # ================================================================
     if HAS_MPL:
         fig2, (ax1, ax2) = plt.subplots(1, 2, figsize=(18, 7))
-
-        vmin = min(bz_raw.min(), proc.bz_corrected.min())
-        vmax = max(bz_raw.max(), proc.bz_corrected.max())
         extent = [x[0], x[-1], y[0], y[-1]]
 
+        # 上图：原始 Bz — 用 plasma（全正值，深紫→亮黄）
         im1 = ax1.imshow(bz_raw.T, aspect='auto', origin='lower', extent=extent,
-                          cmap='RdBu_r', interpolation='bilinear',
-                          vmin=vmin, vmax=vmax)
-        ax1.set_title('原始 Bz (V)', fontsize=12)
+                          cmap='plasma', interpolation='bilinear',
+                          vmin=bz_raw.min(), vmax=bz_raw.max())
+        cbar1 = fig2.colorbar(im1, ax=ax1, label='原始 Bz (V)', shrink=0.85)
+        ax1.set_title('原始 Bz — 全部偏正，缓慢上扬', fontsize=12)
         ax1.set_xlabel('X (mm)')
-        ax1.set_ylabel('Y (mm)')
-        for cx in gt['centers_mm']:
-            ax1.axvline(x=cx, color='#2ecc71', linestyle='--', linewidth=1, alpha=0.6)
+        ax1.set_ylabel('Y (mm), 10通道 间距2.5mm')
+        for cx in gt_x:
+            ax1.axvline(x=cx, color='#2ecc71', linestyle='--', linewidth=1.5, alpha=0.7)
 
+        # 下图：校正后 Bz — 用 coolwarm（正=红，负=蓝，0=白）
+        bz_min = proc.bz_corrected.min()
+        bz_max = proc.bz_corrected.max()
+        bz_abs = max(abs(bz_min), abs(bz_max))
         im2 = ax2.imshow(proc.bz_corrected.T, aspect='auto', origin='lower',
-                          extent=extent, cmap='RdBu_r', interpolation='bilinear',
-                          vmin=vmin, vmax=vmax)
-        ax2.set_title('校正后 Bz (V)', fontsize=12)
+                          extent=extent, cmap='coolwarm', interpolation='bilinear',
+                          vmin=-bz_abs, vmax=bz_abs)
+        cbar2 = fig2.colorbar(im2, ax=ax2, label='校正后 Bz (V)', shrink=0.85)
+        ax2.set_title('校正后 Bz — 围绕 0 振荡，缺陷处红蓝相间', fontsize=12)
         ax2.set_xlabel('X (mm)')
-        for cx in gt['centers_mm']:
-            ax2.axvline(x=cx, color='#2ecc71', linestyle='--', linewidth=1, alpha=0.6)
+        for cx in gt_x:
+            ax2.axvline(x=cx, color='#2ecc71', linestyle='--', linewidth=1.5, alpha=0.7)
 
-        cbar = fig2.colorbar(im2, ax=[ax1, ax2], label='Bz (V)', shrink=0.85)
-        fig2.suptitle(f'处理前后对比 — {speed_label}', fontsize=13, fontweight='bold')
+        fig2.suptitle(f'信号处理前后对比 — {speed_label}', fontsize=13, fontweight='bold')
         plt.tight_layout()
         plot_and_save(fig2, f"02_before_after_heatmap_file{file_idx}.png", step)
 
@@ -608,7 +615,7 @@ Bz 校正范围:  [{proc.bz_corrected.min():.5f}, {proc.bz_corrected.max():.5f}]
             ax.axhline(y=0, color='#95a5a6', linestyle='-', linewidth=0.5)
             ax.set_ylabel('Bz (V)')
             ax.set_title(f'Window = {w}  |  SNR mean = {r["snr"].mean():.1f}')
-            for cx in gt['centers_mm']:
+            for cx in gt_x:
                 ax.axvline(x=cx, color='#27ae60', linestyle=':', linewidth=0.8, alpha=0.5)
             ax.grid(True, alpha=0.3)
 
