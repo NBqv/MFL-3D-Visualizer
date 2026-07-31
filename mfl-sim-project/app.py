@@ -9,6 +9,7 @@
 import sys
 import os
 from pathlib import Path
+from datetime import datetime
 
 # 确保能导入 mfl_sim 包
 sys.path.insert(0, str(Path(__file__).parent))
@@ -442,11 +443,13 @@ if "stl_path" not in st.session_state:
     st.session_state.stl_path = None
 
 if st.button("生成 STL 3D 模型", type="primary"):
+    ts = datetime.now().strftime("%Y%m%d_%H%M%S")
     stl_name = (
         f"plate_{config.plate.length:.0f}x"
         f"{config.plate.width:.0f}x"
         f"{config.plate.thickness:.0f}"
-        f"_{len(config.defects)}defects.stl"
+        f"_{len(config.defects)}defects"
+        f"_{ts}.stl"
     )
     stl_path = OUTPUT_DIR / stl_name
 
@@ -523,6 +526,19 @@ if st.session_state.stl_path:
         st.warning(f"文件不存在: {st.session_state.stl_path}，请重新生成")
 
 st.caption(f"文件保存到: `{OUTPUT_DIR}`")
+
+# 显示历史文件列表
+stl_files = sorted(
+    OUTPUT_DIR.glob("plate_*.stl"),
+    key=lambda p: p.stat().st_mtime,
+    reverse=True,
+)
+if stl_files:
+    with st.expander(f"📂 历史文件 ({len(stl_files)} 个)"):
+        for f in stl_files:
+            sz = f.stat().st_size / 1024
+            ts = datetime.fromtimestamp(f.stat().st_mtime).strftime("%m/%d %H:%M:%S")
+            st.markdown(f"- `{f.name}` — {sz:.0f} KB — {ts}")
 
 # ============================================================
 # 底部状态
