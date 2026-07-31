@@ -27,6 +27,8 @@ from mfl_sim.config import (
     SolverConfig,
 )
 from mfl_sim.material import MaterialDatabase, MU0
+from mfl_sim.geometry import export_stl_plate_only
+import tempfile, os, base64
 
 # 中文字体设置
 plt.rcParams['font.sans-serif'] = ['Microsoft YaHei', 'SimHei', 'DejaVu Sans']
@@ -430,19 +432,46 @@ with col2:
         """)
 
     # 导出按钮
-    st.subheader("💾 导出配置")
-    st.download_button(
-        label="📥 下载 JSON 配置",
-        data=config.__repr__(),
-        file_name="mfl_config.json",
-        mime="application/json",
-        disabled=True,  # Step-08 后启用
-    )
+    st.subheader("📦 导出 3D 模型")
 
-    st.caption("导出功能将在 Step-08 启用")
+    if st.button("🔧 生成 STL 3D 模型", type="primary", use_container_width=True):
+        with st.spinner("正在构建几何 + 网格化..."):
+            try:
+                with tempfile.NamedTemporaryFile(
+                    suffix=".stl", delete=False
+                ) as tmp:
+                    stl_path = tmp.name
+
+                export_stl_plate_only(
+                    config.plate,
+                    config.defects,
+                    stl_path,
+                    maxh=config.mesh.maxh_steel,
+                )
+
+                with open(stl_path, "rb") as f:
+                    stl_data = f.read()
+                os.unlink(stl_path)
+
+                st.download_button(
+                    label="📥 下载 STL 文件 (拖入 Blender 查看)",
+                    data=stl_data,
+                    file_name="mfl_plate.stl",
+                    mime="application/octet-stream",
+                    use_container_width=True,
+                )
+                st.success(
+                    f"✅ STL 生成成功！钢板 {config.plate.length:.0f}×"
+                    f"{config.plate.width:.0f}×{config.plate.thickness:.0f}mm, "
+                    f"{len(config.defects)} 个缺陷"
+                )
+            except Exception as e:
+                st.error(f"STL 生成失败: {e}")
+
+    st.caption("点击按钮 → 下载 .stl → 拖入 Blender → 查看 3D 模型")
 
 # ============================================================
 # 底部状态
 # ============================================================
 st.divider()
-st.caption("mfl-sim v0.1.0 · 当前阶段: Step-01 (配置系统) · 仿真功能开发中")
+st.caption("mfl-sim v0.3.0 · Step-03 (几何构建器) · 3D 模型可导出")
