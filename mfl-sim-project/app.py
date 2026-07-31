@@ -7,6 +7,7 @@
 """
 
 import sys
+import os
 from pathlib import Path
 
 # 确保能导入 mfl_sim 包
@@ -28,7 +29,6 @@ from mfl_sim.config import (
 )
 from mfl_sim.material import MaterialDatabase, MU0
 from mfl_sim.geometry import export_stl_plate_only
-import tempfile, os, base64
 
 # 中文字体设置
 plt.rcParams['font.sans-serif'] = ['Microsoft YaHei', 'SimHei', 'DejaVu Sans']
@@ -434,41 +434,51 @@ with col2:
     # 导出按钮
     st.subheader("📦 导出 3D 模型")
 
-    if st.button("🔧 生成 STL 3D 模型", type="primary", use_container_width=True):
-        with st.spinner("正在构建几何 + 网格化..."):
-            try:
-                with tempfile.NamedTemporaryFile(
-                    suffix=".stl", delete=False
-                ) as tmp:
-                    stl_path = tmp.name
+    PROJECT_DIR = Path(__file__).parent
+    OUTPUT_DIR = PROJECT_DIR / "output"
+    OUTPUT_DIR.mkdir(exist_ok=True)
 
-                export_stl_plate_only(
-                    config.plate,
-                    config.defects,
-                    stl_path,
-                    maxh=config.mesh.maxh_steel,
-                )
+    if "stl_path" not in st.session_state:
+        st.session_state.stl_path = None
 
-                with open(stl_path, "rb") as f:
-                    stl_data = f.read()
-                os.unlink(stl_path)
+    col_a, col_b = st.columns([1, 2])
 
-                st.download_button(
-                    label="📥 下载 STL 文件 (拖入 Blender 查看)",
-                    data=stl_data,
-                    file_name="mfl_plate.stl",
-                    mime="application/octet-stream",
-                    use_container_width=True,
-                )
-                st.success(
-                    f"✅ STL 生成成功！钢板 {config.plate.length:.0f}×"
-                    f"{config.plate.width:.0f}×{config.plate.thickness:.0f}mm, "
-                    f"{len(config.defects)} 个缺陷"
-                )
-            except Exception as e:
-                st.error(f"STL 生成失败: {e}")
+    with col_a:
+        if st.button("🔧 生成 STL", type="primary", use_container_width=True):
+            with st.spinner("正在构建几何 + 网格化..."):
+                try:
+                    stl_name = (
+                        f"plate_{config.plate.length:.0f}x"
+                        f"{config.plate.width:.0f}x"
+                        f"{config.plate.thickness:.0f}"
+                        f"_{len(config.defects)}defects.stl"
+                    )
+                    stl_path = OUTPUT_DIR / stl_name
+                    export_stl_plate_only(
+                        config.plate, config.defects,
+                        str(stl_path), maxh=config.mesh.maxh_steel,
+                    )
+                    st.session_state.stl_path = str(stl_path)
+                except Exception as e:
+                    st.error(f"生成失败: {e}")
 
-    st.caption("点击按钮 → 下载 .stl → 拖入 Blender → 查看 3D 模型")
+    with col_b:
+        if st.session_state.stl_path:
+            p = Path(st.session_state.stl_path)
+            if p.exists():
+                size_kb = p.stat().st_size / 1024
+                st.success(f"✅ {p.name}  ({size_kb:.0f} KB)")
+                st.code(str(p), language=None)
+                with open(p, "rb") as f:
+                    st.download_button(
+                        label="📥 浏览器下载 (备用)",
+                        data=f.read(), file_name=p.name,
+                        mime="application/octet-stream",
+                    )
+            else:
+                st.warning("文件不存在，请重新生成")
+
+    st.caption(f"文件保存到: `{OUTPUT_DIR}` — 可直接拖入 Blender")
 
 # ============================================================
 # 底部状态
