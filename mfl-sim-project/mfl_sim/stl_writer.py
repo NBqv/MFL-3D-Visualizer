@@ -1,0 +1,65 @@
+"""独立子进程 STL 生成器 — 避免 NGSolve 在 Streamlit 中的状态污染。
+
+用法:
+    python stl_writer.py <output.stl> <length> <width> <thickness>
+        [slot:x_center,y_center,depth,length_x,width_y [...]]
+"""
+
+import sys
+import json
+from pathlib import Path
+
+from netgen.occ import Box, Pnt, OCCGeometry
+from mfl_sim.config import PlateConfig, DefectConfig
+from mfl_sim.geometry import build_plate_solid, build_defect_cavity
+
+
+def generate_stl(
+    output_path: str,
+    plate_cfg: PlateConfig,
+    defects: list,
+    maxh: float = 2.0,
+):
+    """生成 STL 文件 (独立进程, 干净 NGSolve 状态)。"""
+    plate = build_plate_solid(plate_cfg)
+    for d in defects:
+        cavity = build_defect_cavity(d, plate_cfg)
+        plate = plate - cavity
+
+    for attempt in range(3):
+        mh = maxh * (1.5 ** attempt)
+        geo = OCCGeometry(plate)
+        mesh = geo.GenerateMesh(maxh=mh)
+        if mesh.ne > 0:
+            break
+    else:
+        raise RuntimeError("网格生成失败: 所有尝试均为0单元")
+
+    mesh.Export(output_path, "STL Format")
+
+    # 验证
+    out = Path(output_path)
+    if not out.exists() or out.stat().st_size == 0:
+        raise RuntimeError(f"STL 文件写入失败: {output_path}")
+
+    print(f"OK:{mesh.ne}:{out.stat().st_size}")
+
+
+def main():
+    """CLI 入口 — 从命令行参数或 JSON stdin 构建几何。"""
+    if len(sys.argv) >= 2 and sys.argv[1].endswith(".json"):
+        # JSON 方式: python stl_writer.py config.json output.stl maxh
+        with open(sys.argv[1]) as f:
+            data = json.load(f)
+        plate = PlateConfig(**data["plate"])
+        defects = [DefectConfig(**d) for d in data.get("defects", [])]
+        output = sys.argv[2] if len(sys.argv) > 2 else "output.stl"
+        maxh = float(sys.argv[3]) if len(sys.argv) > 3 else 2.0
+    else:
+        raise SystemExit("Usage: python stl_writer.py <config.json> <output.stl> [maxh]")
+
+    generate_stl(output, plate, defects, maxh)
+
+
+if __name__ == "__main__":
+    main()

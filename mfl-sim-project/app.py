@@ -28,7 +28,7 @@ from mfl_sim.config import (
     SolverConfig,
 )
 from mfl_sim.material import MaterialDatabase, MU0
-from mfl_sim.geometry import export_stl_plate_only
+import subprocess, json, tempfile
 
 # 中文字体设置
 plt.rcParams['font.sans-serif'] = ['Microsoft YaHei', 'SimHei', 'DejaVu Sans']
@@ -450,40 +450,56 @@ if st.button("生成 STL 3D 模型", type="primary"):
     )
     stl_path = OUTPUT_DIR / stl_name
 
-    # 直接写 STL (不依赖 export_stl, 避免 NGSolve 导出间歇失败)
-    from netgen.occ import Box, Pnt, OCCGeometry
-    from mfl_sim.geometry import build_plate_solid, build_defect_cavity
-
-    with st.spinner("正在构建几何 + 网格化..."):
+    with st.spinner("正在构建几何 + 网格化 (子进程)..."):
         try:
-            # 构建钢板 + 挖槽
-            plate_solid = build_plate_solid(config.plate)
-            for d in config.defects:
-                cavity = build_defect_cavity(d, config.plate)
-                plate_solid = plate_solid - cavity
+            # 用 JSON 传参, 子进程生成 STL — 避免 NGSolve 状态污染
+            cfg_json = {
+                "plate": {
+                    "length": config.plate.length,
+                    "width": config.plate.width,
+                    "thickness": config.plate.thickness,
+                },
+                "defects": [
+                    {
+                        "type": d.type,
+                        "x_center": d.x_center,
+                        "y_center": d.y_center,
+                        "depth": d.depth,
+                        "length_x": d.length_x,
+                        "width_y": d.width_y,
+                        "diameter": d.diameter,
+                    }
+                    for d in config.defects
+                ],
+            }
+            with tempfile.NamedTemporaryFile(
+                mode="w", suffix=".json", delete=False, encoding="utf-8"
+            ) as f:
+                json.dump(cfg_json, f)
+                json_path = f.name
 
-            # 网格化 (带重试)
-            for attempt in range(3):
-                mh = config.mesh.maxh_steel * (1.5 ** attempt)
-                geo = OCCGeometry(plate_solid)
-                mesh = geo.GenerateMesh(maxh=mh)
-                if mesh.ne > 0:
-                    break
-                st.warning(f"第{attempt+1}次网格为空, 用更粗网格重试 (maxh={mh:.1f})...")
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    str(PROJECT_DIR / "mfl_sim" / "stl_writer.py"),
+                    json_path,
+                    str(stl_path),
+                    str(config.mesh.maxh_steel),
+                ],
+                capture_output=True, text=True, timeout=300,
+                cwd=str(PROJECT_DIR),
+            )
+            os.unlink(json_path)
 
-            if mesh.ne == 0:
-                raise RuntimeError("网格生成失败: 3次尝试均为0单元")
-
-            mesh.Export(str(stl_path), "STL Format")
-
-            if stl_path.exists():
+            if result.returncode != 0:
+                st.error(f"子进程失败:\n```\n{result.stderr}\n{result.stdout}\n```")
+            elif stl_path.exists():
                 st.session_state.stl_path = str(stl_path)
                 st.success(
-                    f"✅ 生成成功！{stl_path.stat().st_size / 1024:.0f} KB, "
-                    f"{mesh.ne:,} 单元"
+                    f"✅ 生成成功！{stl_path.stat().st_size / 1024:.0f} KB"
                 )
             else:
-                st.error(f"STL 文件未生成: {stl_path}")
+                st.error(f"子进程成功但文件不存在: {stl_path}")
         except Exception as e:
             st.error(f"生成失败: {e}")
             import traceback
