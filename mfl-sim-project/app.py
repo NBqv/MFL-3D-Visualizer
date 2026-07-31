@@ -26,6 +26,11 @@ from mfl_sim.config import (
     MeshConfig,
     SolverConfig,
 )
+from mfl_sim.material import MaterialDatabase, MU0
+
+# 中文字体设置
+plt.rcParams['font.sans-serif'] = ['Microsoft YaHei', 'SimHei', 'DejaVu Sans']
+plt.rcParams['axes.unicode_minus'] = False
 
 st.set_page_config(
     page_title="mfl-sim · 磁仿真平台",
@@ -77,9 +82,21 @@ with st.sidebar:
 
     # ---- 材料 ----
     st.subheader("🧪 材料")
-    mat_name = st.selectbox("钢材类型", ["S355", "Q235", "1018", "SS400", "custom"], key="mat")
-    mat_linear_mu = st.slider("线性 μr (近似)", 10, 5000, 500, 10, key="mu",
-                              help="仅在不使用 BH 曲线时有效。真实钢材 μr 随 B 变化，这是近似值。")
+    db = MaterialDatabase()
+    mat_options = db.list_all() + ["custom (线性近似)"]
+    mat_name = st.selectbox("钢材类型", mat_options, key="mat")
+    if mat_name == "custom (线性近似)":
+        mat_name_actual = "custom"
+        mat_linear_mu = st.slider("线性 μr (近似)", 10, 5000, 500, 10, key="mu",
+                                  help="不使用 BH 曲线，用常数 μr 近似")
+    else:
+        mat_name_actual = mat_name
+        mat_linear_mu = 500  # 不用，但需要传值
+        try:
+            curve = db.get(mat_name)
+            st.caption(f"μᵣ(init)={curve.initial_mu_r:.0f}  μᵣ(max)={curve.max_mu_r:.0f}  B(sat)≈{curve.saturation_B:.2f}T")
+        except KeyError:
+            pass
 
     # ---- 磁场 ----
     st.subheader("⚡ 外加磁场")
@@ -246,7 +263,7 @@ try:
             )
             for d in defects_raw
         ],
-        material=MaterialConfig(name=mat_name, linear_mu_r=mat_linear_mu),
+        material=MaterialConfig(name=mat_name_actual, linear_mu_r=mat_linear_mu),
         magnetizer=MagnetizerConfig(type=mag_type, direction=mag_dir, h_field=mag_h * 1000,
                                      pole_spacing=mag_pole if mag_type == "yoke" else 80.0),
         sensor=SensorConfig(
@@ -270,6 +287,129 @@ try:
 except ValueError as e:
     # 校验失败 → 红框
     st.error(f"❌ 参数校验失败: {e}")
+
+# ---- 材料曲线 ----
+st.divider()
+st.subheader("🧪 材料 BH 曲线")
+
+db = MaterialDatabase()
+
+tab1, tab2, tab3 = st.tabs(["BH 曲线", "μᵣ(B) 曲线", "材料对比"])
+
+with tab1:
+    # 当前选中材料的 BH 曲线
+    try:
+        curve = db.get(mat_name)
+    except KeyError:
+        curve = None
+
+    fig1, (ax1a, ax1b) = plt.subplots(1, 2, figsize=(10, 4))
+
+    # 所有材料的 BH 曲线 (灰色背景)
+    for name in db.list_all():
+        c = db.get(name)
+        alpha = 1.0 if name == mat_name else 0.2
+        lw = 2.5 if name == mat_name else 0.8
+        ax1a.plot(c.h_data, c.b_data, '-', label=name, alpha=alpha, linewidth=lw)
+
+    ax1a.set_xlabel("H [A/m]")
+    ax1a.set_ylabel("B [T]")
+    ax1a.set_title("B-H 磁化曲线")
+    ax1a.legend(fontsize=8)
+    ax1a.grid(True, alpha=0.3)
+    ax1a.set_xlim(0, None)
+    ax1a.set_ylim(0, None)
+
+    # 局部放大: 低场区 (膝点之前)
+    if curve is not None:
+        h_low = curve.h_data[curve.h_data <= 3000]
+        b_low = curve.b_data[:len(h_low)]
+        ax1b.plot(h_low, b_low, 'o-', color='#2196F3', markersize=5)
+        ax1b.set_xlabel("H [A/m]")
+        ax1b.set_ylabel("B [T]")
+        ax1b.set_title("低场区放大 (膝点之前)")
+        ax1b.grid(True, alpha=0.3)
+        ax1b.set_xlim(0, None)
+        ax1b.set_ylim(0, None)
+
+    plt.tight_layout()
+    st.pyplot(fig1)
+    plt.close(fig1)
+
+with tab2:
+    # μᵣ(B) 曲线
+    if curve is not None:
+        b_smooth = np.linspace(0.01, curve._b_max * 0.95, 200)
+        mu_smooth = curve.mu_r(b_smooth)
+
+        fig2, ax2 = plt.subplots(figsize=(8, 4))
+        ax2.plot(b_smooth, mu_smooth, '-', color='#E91E63', linewidth=2)
+        ax2.axhline(y=1, color='gray', linestyle=':', alpha=0.5, label='μᵣ=1 (真空)')
+
+        # 标注初始 μᵣ
+        ax2.annotate(f'初始 μᵣ≈{curve.initial_mu_r:.0f}',
+                     xy=(0.05, curve.initial_mu_r * 0.9),
+                     fontsize=10, color='#E91E63', fontweight='bold')
+
+        ax2.set_xlabel("B [T]")
+        ax2.set_ylabel("μᵣ (相对磁导率)")
+        ax2.set_title(f"{mat_name} — μᵣ(B) 曲线 (磁导率随磁通密度衰减)")
+        ax2.grid(True, alpha=0.3)
+        ax2.set_xlim(0, None)
+        ax2.set_ylim(0, None)
+        ax2.legend(fontsize=9)
+        plt.tight_layout()
+        st.pyplot(fig2)
+        plt.close(fig2)
+    else:
+        st.info("选择内置材料 (S355/Q235/1018) 可查看 μᵣ(B) 曲线")
+
+with tab3:
+    # 材料对比表
+    fig3, (ax3a, ax3b) = plt.subplots(1, 2, figsize=(10, 4))
+
+    colors = ['#2196F3', '#4CAF50', '#FF9800', '#E91E63', '#9C27B0']
+    for i, name in enumerate(db.list_all()):
+        c = db.get(name)
+        color = colors[i % len(colors)]
+        ax3a.plot(c.h_data, c.b_data, 'o-', label=name, color=color, markersize=4, linewidth=2)
+
+        b_range = np.linspace(0.05, c._b_max * 0.95, 200)
+        mu_vals = c.mu_r(b_range)
+        ax3b.plot(b_range, mu_vals, '-', label=name, color=color, linewidth=2)
+
+    ax3a.set_xlabel("H [A/m]")
+    ax3a.set_ylabel("B [T]")
+    ax3a.set_title("BH 曲线对比")
+    ax3a.legend()
+    ax3a.grid(True, alpha=0.3)
+
+    ax3b.set_xlabel("B [T]")
+    ax3b.set_ylabel("μᵣ")
+    ax3b.set_title("μᵣ(B) 对比 (磁导率衰减)")
+    ax3b.legend()
+    ax3b.grid(True, alpha=0.3)
+    ax3b.axhline(y=1, color='gray', linestyle=':', alpha=0.3)
+
+    plt.tight_layout()
+    st.pyplot(fig3)
+    plt.close(fig3)
+
+    # 材料特性表
+    st.markdown("### 材料特性对比")
+    rows = []
+    for name in db.list_all():
+        c = db.get(name)
+        rows.append({
+            "材料": name,
+            "初始 μᵣ": f"{c.initial_mu_r:.0f}",
+            "最大 μᵣ": f"{c.max_mu_r:.0f}",
+            "饱和 B (T)": f"{c.saturation_B:.2f}",
+            "数据点数": len(c.h_data),
+        })
+    st.dataframe(rows, use_container_width=True, hide_index=True)
+
+st.divider()
 
 with col2:
     st.subheader("📋 配置摘要")
