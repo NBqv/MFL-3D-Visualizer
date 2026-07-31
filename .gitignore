@@ -17,9 +17,10 @@ venv/
 *.swp
 
 # Output files
-mfl_3d/output/
+output/
+*.npz
 
-# Blender auto-save
+# Blender (old project, not relevant to mfl_sim)
 *.blend1
 *.blend2
 
@@ -30,5 +31,5 @@ Thumbs.db
 # Environment
 .env
 
-# Large zip (30MB), can re-download
+# Large files
 MFL_far_side_defects.zip
