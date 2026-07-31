@@ -500,8 +500,15 @@ if st.button("生成 STL 3D 模型", type="primary"):
                 st.error(f"子进程失败:\n```\n{result.stderr}\n{result.stdout}\n```")
             elif stl_path.exists():
                 st.session_state.stl_path = str(stl_path)
+                # 解析子进程输出: OK:单元数:文件大小
+                stdout = result.stdout.strip()
+                parts = stdout.split(":")
+                mesh_info = ""
+                if len(parts) == 3 and parts[0] == "OK":
+                    ne = int(parts[1])
+                    mesh_info = f" | {ne:,} 网格单元"
                 st.success(
-                    f"✅ 生成成功！{stl_path.stat().st_size / 1024:.0f} KB"
+                    f"✅ 生成成功！{stl_path.stat().st_size / 1024:.0f} KB{mesh_info}"
                 )
             else:
                 st.error(f"子进程成功但文件不存在: {stl_path}")
