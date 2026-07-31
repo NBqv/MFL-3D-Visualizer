@@ -478,6 +478,8 @@ if st.button("生成 STL 3D 模型", type="primary"):
                 json.dump(cfg_json, f)
                 json_path = f.name
 
+            env = os.environ.copy()
+            env["PYTHONPATH"] = str(PROJECT_DIR)
             result = subprocess.run(
                 [
                     sys.executable,
@@ -487,7 +489,7 @@ if st.button("生成 STL 3D 模型", type="primary"):
                     str(config.mesh.maxh_steel),
                 ],
                 capture_output=True, text=True, timeout=300,
-                cwd=str(PROJECT_DIR),
+                cwd=str(PROJECT_DIR), env=env,
             )
             os.unlink(json_path)
 

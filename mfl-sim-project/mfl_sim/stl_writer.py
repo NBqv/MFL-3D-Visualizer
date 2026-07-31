@@ -9,6 +9,9 @@ import sys
 import json
 from pathlib import Path
 
+# 确保能找到 mfl_sim 包 (子进程需要)
+sys.path.insert(0, str(Path(__file__).parent.parent))
+
 from netgen.occ import Box, Pnt, OCCGeometry
 from mfl_sim.config import PlateConfig, DefectConfig
 from mfl_sim.geometry import build_plate_solid, build_defect_cavity
