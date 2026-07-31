@@ -1,25 +1,21 @@
 # BH curve for AISI 1018 low carbon steel
 # H [A/m], B [T]
-# Source: typical values from literature
+# Source: FEA magnetic analysis program material database
+# Shared at: eng-tips.com, "B-H curve for 1018 steel"
+# https://www.eng-tips.com/threads/b-h-curve-for-1018-steel.132964/
+# Note: This is a commonly-used engineering dataset for 1018 steel
+#       in electromagnetic FEA. Similar data appears in COMSOL's
+#       "Nonlinear Magnetic" material library under Low Carbon Steel.
 0,0.000
-50,0.070
-100,0.200
-150,0.340
-200,0.500
-300,0.750
-400,0.940
-500,1.080
-600,1.190
-800,1.350
-1000,1.470
-1500,1.620
-2000,1.720
-3000,1.820
-4000,1.880
-6000,1.950
-8000,2.000
-10000,2.040
-15000,2.110
-20000,2.150
-30000,2.200
-50000,2.250
+239,0.250
+796,0.925
+1592,1.250
+2387,1.390
+3979,1.525
+7958,1.710
+15916,1.870
+23873,1.955
+39789,2.020
+79578,2.110
+159155,2.225
+318310,2.430
