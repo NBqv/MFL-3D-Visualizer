@@ -449,14 +449,41 @@ if st.button("生成 STL 3D 模型", type="primary"):
         f"_{len(config.defects)}defects.stl"
     )
     stl_path = OUTPUT_DIR / stl_name
+
+    # 直接写 STL (不依赖 export_stl, 避免 NGSolve 导出间歇失败)
+    from netgen.occ import Box, Pnt, OCCGeometry
+    from mfl_sim.geometry import build_plate_solid, build_defect_cavity
+
     with st.spinner("正在构建几何 + 网格化..."):
         try:
-            export_stl_plate_only(
-                config.plate, config.defects,
-                str(stl_path), maxh=config.mesh.maxh_steel,
-            )
-            st.session_state.stl_path = str(stl_path)
-            st.success(f"✅ 生成成功！{stl_path.stat().st_size / 1024:.0f} KB")
+            # 构建钢板 + 挖槽
+            plate_solid = build_plate_solid(config.plate)
+            for d in config.defects:
+                cavity = build_defect_cavity(d, config.plate)
+                plate_solid = plate_solid - cavity
+
+            # 网格化 (带重试)
+            for attempt in range(3):
+                mh = config.mesh.maxh_steel * (1.5 ** attempt)
+                geo = OCCGeometry(plate_solid)
+                mesh = geo.GenerateMesh(maxh=mh)
+                if mesh.ne > 0:
+                    break
+                st.warning(f"第{attempt+1}次网格为空, 用更粗网格重试 (maxh={mh:.1f})...")
+
+            if mesh.ne == 0:
+                raise RuntimeError("网格生成失败: 3次尝试均为0单元")
+
+            mesh.Export(str(stl_path), "STL Format")
+
+            if stl_path.exists():
+                st.session_state.stl_path = str(stl_path)
+                st.success(
+                    f"✅ 生成成功！{stl_path.stat().st_size / 1024:.0f} KB, "
+                    f"{mesh.ne:,} 单元"
+                )
+            else:
+                st.error(f"STL 文件未生成: {stl_path}")
         except Exception as e:
             st.error(f"生成失败: {e}")
             import traceback
