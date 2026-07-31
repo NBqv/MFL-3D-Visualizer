@@ -38,12 +38,31 @@ def generate_stl(
     else:
         raise RuntimeError("网格生成失败: 所有尝试均为0单元")
 
-    mesh.Export(output_path, "STL Format")
+    # 用相对路径导出 (避免中文路径编码问题)
+    out = Path(output_path)
+    cwd = Path.cwd()
+    rel_path = out.relative_to(cwd) if out.is_relative_to(cwd) else out
+
+    mesh.Export(str(rel_path), "STL Format")
 
     # 验证
-    out = Path(output_path)
     if not out.exists() or out.stat().st_size == 0:
-        raise RuntimeError(f"STL 文件写入失败: {output_path}")
+        # 检查是否写到了当前目录
+        alt = cwd / out.name
+        if alt.exists() and alt.stat().st_size > 0:
+            import shutil
+            shutil.move(str(alt), str(out))
+        else:
+            # 列出当前目录和output目录
+            cwd_files = list(cwd.glob("*.stl"))
+            out_files = list(out.parent.glob("*.stl")) if out.parent.exists() else []
+            raise RuntimeError(
+                f"STL 文件写入失败:\n"
+                f"  目标: {out} (存在={out.exists()})\n"
+                f"  cwd: {cwd}\n"
+                f"  cwd STL: {cwd_files}\n"
+                f"  output STL: {out_files}"
+            )
 
     print(f"OK:{mesh.ne}:{out.stat().st_size}")
 
