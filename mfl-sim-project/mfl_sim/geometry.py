@@ -240,16 +240,46 @@ def geometry_summary(compound: Compound, info: dict) -> str:
 # ============================================================
 
 def export_step(compound: Compound, filepath: str):
-    """导出为 STEP 格式 (可被 FreeCAD, Fusion 360 等打开)。
+    """导出为 STEP 格式 (可被 FreeCAD, Fusion 360 等打开)。"""
+    compound.WriteStep(filepath)
+
+
+def export_stl(compound: Compound, filepath: str, maxh: float = 5.0):
+    """导出为 STL 格式 (可被 Blender, Windows 3D 查看器打开)。
+
+    先对 OCC 几何做四面体网格化，再导出表面为 STL。
 
     Parameters
     ----------
     compound : Compound
         OCC 几何
     filepath : str
-        输出 .step 或 .stp 文件路径
+        输出 .stl 文件路径
+    maxh : float
+        最大单元边长 (mm)。越小越精细，但文件越大。
     """
-    compound.WriteStep(filepath)
+    geo = OCCGeometry(compound)
+    mesh = geo.GenerateMesh(maxh=maxh)
+    mesh.Export(filepath, "STL Format")
+
+
+def export_stl_plate_only(
+    plate_cfg: PlateConfig,
+    defects: list,
+    filepath: str,
+    maxh: float = 5.0,
+):
+    """只导出钢板 (不含空气域) 为 STL，供 3D 查看。
+
+    空气域是 FEM 计算需要的，但可视化不需要。
+    这个函数跳过空气域，只导出钢板 + 缺陷。
+    """
+    plate = build_plate_solid(plate_cfg)
+    for d in defects:
+        object.__setattr__(d, '_plate_thickness', plate_cfg.thickness)
+        cavity = build_defect_cavity(d)
+        plate = plate - cavity
+    export_stl(plate, filepath, maxh)
 
 
 # ============================================================
