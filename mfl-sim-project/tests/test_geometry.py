@@ -53,31 +53,31 @@ class TestDefectCavity:
     def test_builds_slot(self):
         cfg = DefectConfig(type="slot", x_center=100, y_center=0,
                             depth=5, length_x=20, width_y=2)
-        cfg._plate_thickness = 10  # simulate injection
-        cavity = build_defect_cavity(cfg)
+        plate = PlateConfig(length=200, width=100, thickness=10)
+        cavity = build_defect_cavity(cfg, plate)
         assert cavity is not None
         # 材料标记通过 .mat("defect") 设置，供网格生成使用
 
     def test_builds_hole(self):
         cfg = DefectConfig(type="hole", x_center=100, y_center=0,
                             depth=5, diameter=8)
-        cfg._plate_thickness = 10
-        cavity = build_defect_cavity(cfg)
+        plate = PlateConfig(length=200, width=100, thickness=10)
+        cavity = build_defect_cavity(cfg, plate)
         assert cavity is not None
 
     def test_builds_pit(self):
         cfg = DefectConfig(type="pit", x_center=100, y_center=0,
                             depth=3, diameter=6)
-        cfg._plate_thickness = 10
-        cavity = build_defect_cavity(cfg)
+        plate = PlateConfig(length=200, width=100, thickness=10)
+        cavity = build_defect_cavity(cfg, plate)
         assert cavity is not None
 
     def test_rejects_unknown_type(self):
         cfg = DefectConfig(type="weird_shape", x_center=100, y_center=0,
                             depth=5, length_x=20, width_y=2)
-        cfg._plate_thickness = 10
+        plate = PlateConfig()
         with pytest.raises(ValueError, match="未知缺陷类型"):
-            build_defect_cavity(cfg)
+            build_defect_cavity(cfg, plate)
 
 
 class TestBuildDomain:

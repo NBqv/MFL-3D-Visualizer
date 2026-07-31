@@ -71,45 +71,51 @@ def build_plate_solid(cfg: PlateConfig, center_at_origin: bool = True) -> Solid:
 # 2. 缺陷几何
 # ============================================================
 
-def build_defect_cavity(cfg: DefectConfig) -> Solid:
+def build_defect_cavity(cfg: DefectConfig, plate_cfg: PlateConfig) -> Solid:
     """构建缺陷腔体 (用于从钢板中减去)。
 
-    缺陷底面在钢板的底面 (z = -thickness/2 或 z = -thickness)。
-    缺陷从底面向上挖。
+    缺陷底面在钢板底面。缺陷从底面向上挖。
+
+    坐标转换:
+        PlateConfig 的 x 坐标从 0 到 length
+        OCC 钢板 center_at_origin: x 从 -length/2 到 +length/2
+        所以: x_occ = cfg.x_center - plate_cfg.length / 2
 
     Parameters
     ----------
     cfg : DefectConfig
-        缺陷参数
+        缺陷参数 (x_center, y_center 是绝对坐标)
+    plate_cfg : PlateConfig
+        钢板参数 (用于坐标转换)
 
     Returns
     -------
     Solid : OCC 实体 (用于 CSG 减法)
     """
-    # 计算缺陷底面 Z (钢板底面)
-    z_bottom = -cfg._plate_thickness / 2  # 假设 center_at_origin
+    # 坐标转换: 绝对坐标 → OCC 中心原点坐标
+    x_occ = cfg.x_center - plate_cfg.length / 2
+    y_occ = cfg.y_center  # y 已相对于宽度中心
+    z_bottom = -plate_cfg.thickness / 2  # 钢板底面
 
     if cfg.type == "slot":
         pmin = Pnt(
-            cfg.x_center - cfg.length_x / 2,
-            cfg.y_center - cfg.width_y / 2,
+            x_occ - cfg.length_x / 2,
+            y_occ - cfg.width_y / 2,
             z_bottom,
         )
         pmax = Pnt(
-            cfg.x_center + cfg.length_x / 2,
-            cfg.y_center + cfg.width_y / 2,
+            x_occ + cfg.length_x / 2,
+            y_occ + cfg.width_y / 2,
             z_bottom + cfg.depth,
         )
         cavity = Box(pmin, pmax)
 
     elif cfg.type == "hole":
-        # 圆柱孔: 中心轴沿 Z
-        center = Pnt(cfg.x_center, cfg.y_center, z_bottom)
+        center = Pnt(x_occ, y_occ, z_bottom)
         cavity = Cylinder(center, Vec(0, 0, 1), cfg.diameter / 2, cfg.depth)
 
     elif cfg.type == "pit":
-        # 球形坑: 球心在板底面以上
-        center = Pnt(cfg.x_center, cfg.y_center, z_bottom + cfg.depth / 2)
+        center = Pnt(x_occ, y_occ, z_bottom + cfg.depth / 2)
         cavity = Sphere(center, cfg.diameter / 2)
 
     else:
@@ -195,8 +201,7 @@ def build_domain(
     # 2. 挖缺陷
     for i, d in enumerate(defects):
         # 将 plate_thickness 注入 DefectConfig 以便 cavity 知道 Z 范围
-        object.__setattr__(d, '_plate_thickness', plate_cfg.thickness)
-        cavity = build_defect_cavity(d)
+        cavity = build_defect_cavity(d, plate_cfg)
         plate = plate - cavity
 
     # 重新标记 (CSG 操作后可能丢失 material name)
@@ -276,8 +281,7 @@ def export_stl_plate_only(
     """
     plate = build_plate_solid(plate_cfg)
     for d in defects:
-        object.__setattr__(d, '_plate_thickness', plate_cfg.thickness)
-        cavity = build_defect_cavity(d)
+        cavity = build_defect_cavity(d, plate_cfg)
         plate = plate - cavity
     export_stl(plate, filepath, maxh)
 
