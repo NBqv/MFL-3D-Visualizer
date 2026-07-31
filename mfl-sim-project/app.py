@@ -449,14 +449,21 @@ if st.button("生成 STL 3D 模型", type="primary"):
         f"_{len(config.defects)}defects.stl"
     )
     stl_path = OUTPUT_DIR / stl_name
-    st.info(f"正在生成: {stl_path.name} ...")
+    st.info(f"OUTPUT_DIR={OUTPUT_DIR}")
+    st.info(f"cwd={os.getcwd()}")
+    st.info(f"stl_path={stl_path}")
     try:
         export_stl_plate_only(
             config.plate, config.defects,
             str(stl_path), maxh=config.mesh.maxh_steel,
         )
-        st.session_state.stl_path = str(stl_path)
-        st.success(f"✅ 生成成功！{stl_path.stat().st_size / 1024:.0f} KB")
+        st.info("export返回了，检查文件...")
+        if stl_path.exists():
+            st.session_state.stl_path = str(stl_path)
+            st.success(f"✅ 生成成功！{stl_path.stat().st_size / 1024:.0f} KB")
+        else:
+            st.error(f"export没报错但文件不存在: {stl_path}")
+            st.code(f"目录内容: {list(OUTPUT_DIR.iterdir())}")
     except Exception as e:
         st.error(f"生成失败: {e}")
         import traceback
