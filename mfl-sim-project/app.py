@@ -94,7 +94,7 @@ with st.sidebar:
         mat_linear_mu = 500  # 不用，但需要传值
         try:
             curve = db.get(mat_name)
-            st.caption(f"μᵣ(init)={curve.initial_mu_r:.0f}  μᵣ(max)={curve.max_mu_r:.0f}  B(sat)≈{curve.saturation_B:.2f}T")
+            st.caption(f"$\\mu_r$(init)={curve.initial_mu_r:.0f}  $\\mu_r$(max)={curve.max_mu_r:.0f}  $B_{{sat}}$≈{curve.saturation_B:.2f}T")
         except KeyError:
             pass
 
@@ -294,7 +294,7 @@ st.subheader("🧪 材料 BH 曲线")
 
 db = MaterialDatabase()
 
-tab1, tab2, tab3 = st.tabs(["BH 曲线", "μᵣ(B) 曲线", "材料对比"])
+tab1, tab2, tab3 = st.tabs(["BH 曲线", "μr(B) 曲线", "材料对比"])
 
 with tab1:
     # 当前选中材料的 BH 曲线
@@ -344,16 +344,16 @@ with tab2:
 
         fig2, ax2 = plt.subplots(figsize=(8, 4))
         ax2.plot(b_smooth, mu_smooth, '-', color='#E91E63', linewidth=2)
-        ax2.axhline(y=1, color='gray', linestyle=':', alpha=0.5, label='μᵣ=1 (真空)')
+        ax2.axhline(y=1, color='gray', linestyle=':', alpha=0.5, label='$\mu_r$=1 (真空)')
 
-        # 标注初始 μᵣ
-        ax2.annotate(f'初始 μᵣ≈{curve.initial_mu_r:.0f}',
+        # 标注初始 μr
+        ax2.annotate(f'初始 $\mu_r$≈{curve.initial_mu_r:.0f}',
                      xy=(0.05, curve.initial_mu_r * 0.9),
                      fontsize=10, color='#E91E63', fontweight='bold')
 
         ax2.set_xlabel("B [T]")
-        ax2.set_ylabel("μᵣ (相对磁导率)")
-        ax2.set_title(f"{mat_name} — μᵣ(B) 曲线 (磁导率随磁通密度衰减)")
+        ax2.set_ylabel("$\mu_r$ (相对磁导率)")
+        ax2.set_title(f"{mat_name} — $\mu_r$(B) 曲线 (磁导率随磁通密度衰减)")
         ax2.grid(True, alpha=0.3)
         ax2.set_xlim(0, None)
         ax2.set_ylim(0, None)
@@ -362,7 +362,7 @@ with tab2:
         st.pyplot(fig2)
         plt.close(fig2)
     else:
-        st.info("选择内置材料 (S355/Q235/1018) 可查看 μᵣ(B) 曲线")
+        st.info("选择内置材料 (S355/Q235/1018) 可查看 $\mu_r$(B) 曲线")
 
 with tab3:
     # 材料对比表
@@ -385,8 +385,8 @@ with tab3:
     ax3a.grid(True, alpha=0.3)
 
     ax3b.set_xlabel("B [T]")
-    ax3b.set_ylabel("μᵣ")
-    ax3b.set_title("μᵣ(B) 对比 (磁导率衰减)")
+    ax3b.set_ylabel("$\mu_r$")
+    ax3b.set_title("$\mu_r$(B) 对比 (磁导率衰减)")
     ax3b.legend()
     ax3b.grid(True, alpha=0.3)
     ax3b.axhline(y=1, color='gray', linestyle=':', alpha=0.3)
@@ -402,8 +402,8 @@ with tab3:
         c = db.get(name)
         rows.append({
             "材料": name,
-            "初始 μᵣ": f"{c.initial_mu_r:.0f}",
-            "最大 μᵣ": f"{c.max_mu_r:.0f}",
+            "初始 μr": f"{c.initial_mu_r:.0f}",
+            "最大 μr": f"{c.max_mu_r:.0f}",
             "饱和 B (T)": f"{c.saturation_B:.2f}",
             "数据点数": len(c.h_data),
         })
