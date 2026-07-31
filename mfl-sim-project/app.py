@@ -441,27 +441,26 @@ OUTPUT_DIR.mkdir(exist_ok=True)
 if "stl_path" not in st.session_state:
     st.session_state.stl_path = None
 
-if st.button("🔧 生成 STL 3D 模型", type="primary"):
-    with st.spinner("正在构建几何 + 网格化..."):
-        try:
-            stl_name = (
-                f"plate_{config.plate.length:.0f}x"
-                f"{config.plate.width:.0f}x"
-                f"{config.plate.thickness:.0f}"
-                f"_{len(config.defects)}defects.stl"
-            )
-            stl_path = OUTPUT_DIR / stl_name
-            st.write(f"保存到: {stl_path}")
-            export_stl_plate_only(
-                config.plate, config.defects,
-                str(stl_path), maxh=config.mesh.maxh_steel,
-            )
-            st.session_state.stl_path = str(stl_path)
-            st.rerun()
-        except Exception as e:
-            st.error(f"STL 生成失败: {e}")
-            import traceback
-            st.code(traceback.format_exc())
+if st.button("生成 STL 3D 模型", type="primary"):
+    stl_name = (
+        f"plate_{config.plate.length:.0f}x"
+        f"{config.plate.width:.0f}x"
+        f"{config.plate.thickness:.0f}"
+        f"_{len(config.defects)}defects.stl"
+    )
+    stl_path = OUTPUT_DIR / stl_name
+    st.info(f"正在生成: {stl_path.name} ...")
+    try:
+        export_stl_plate_only(
+            config.plate, config.defects,
+            str(stl_path), maxh=config.mesh.maxh_steel,
+        )
+        st.session_state.stl_path = str(stl_path)
+        st.success(f"✅ 生成成功！{stl_path.stat().st_size / 1024:.0f} KB")
+    except Exception as e:
+        st.error(f"生成失败: {e}")
+        import traceback
+        st.code(traceback.format_exc())
 
 if st.session_state.stl_path:
     p = Path(st.session_state.stl_path)
